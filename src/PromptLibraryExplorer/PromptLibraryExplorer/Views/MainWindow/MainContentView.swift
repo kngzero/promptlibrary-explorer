@@ -31,6 +31,14 @@ struct MainContentView: View {
                     .zIndex(100)
             }
 
+            // The Online Library's lightbox (Views/OnlineLibrary): same footprint.
+            if OnlineLibraryStore.shared.previewOpen, let item = OnlineLibraryStore.shared.focusedItem {
+                OnlineLibraryLightbox(item: item)
+                    .ignoresSafeArea()
+                    .transition(.opacity.animation(.easeInOut(duration: 0.15)))
+                    .zIndex(100)
+            }
+
             // Contextual tips (Views/Onboarding), above the browser and the
             // lightbox. Only the tip card itself takes clicks.
             OnboardingTipLayer(contentWidth: contentColumnSize.width, detailWidth: detailColumnSize.width)
@@ -135,7 +143,8 @@ struct MainContentView: View {
             // The app name stays put; everything else can be customized.
             .customizationBehavior(.disabled)
         }
-        .toolbar(vm.lightboxOpen ? .hidden : .automatic, for: .windowToolbar)
+        // Both lightboxes (the browser's and the Online Library's) take the full window.
+        .toolbar(vm.lightboxOpen || OnlineLibraryStore.shared.previewOpen ? .hidden : .automatic, for: .windowToolbar)
         .animation(.easeInOut(duration: 0.2), value: vm.toastMessage?.message)
         .background(WindowTitleConfigurator())
         // The principal item carries the app identity; with a customizable toolbar
@@ -195,6 +204,7 @@ struct MainContentView: View {
                         .coveredBySimilarImagesPage(vm.isEditorPageActive)   // Views/Editor
                         .coveredBySimilarImagesPage(vm.isTrimPageActive)   // Views/Media (Trim)
                         .coveredBySimilarImagesPage(vm.isMapTimelinePageActive)   // Views/Timeline, Views/Map
+                        .coveredBySimilarImagesPage(OnlineLibraryStore.shared.isPageOpen)   // Views/OnlineLibrary
                         .background(SizeReporter(size: $contentColumnSize))
                         .navigationSplitViewColumnWidth(min: 400, ideal: 600)
                 } detail: {
@@ -203,6 +213,7 @@ struct MainContentView: View {
                         .coveredBySimilarImagesPage(vm.isEditorPageActive)   // Views/Editor
                         .coveredBySimilarImagesPage(vm.isTrimPageActive)   // Views/Media (Trim)
                         .coveredBySimilarImagesPage(vm.isMapTimelinePageActive)   // Views/Timeline, Views/Map
+                        .coveredBySimilarImagesPage(OnlineLibraryStore.shared.isPageOpen)   // Views/OnlineLibrary
                         .background(SizeReporter(size: $detailColumnSize))
                         .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 400)
                 }
@@ -255,6 +266,15 @@ struct MainContentView: View {
                     if let session = vm.editorSession, contentColumnSize.width > 0 {
                         EditorPageView(session: session)
                             .id(session.id)
+                            .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
+                            .transition(.opacity.animation(.easeInOut(duration: 0.12)))
+                    }
+                }
+                // Online Library page (sidebar ▸ Online Library, Views/OnlineLibrary):
+                // same footprint and "browser untouched underneath", topmost.
+                .overlay(alignment: .bottomTrailing) {
+                    if let source = OnlineLibraryStore.shared.page, contentColumnSize.width > 0 {
+                        OnlineLibraryPageView(source: source, detailWidth: detailColumnSize.width)
                             .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
                             .transition(.opacity.animation(.easeInOut(duration: 0.12)))
                     }
@@ -369,6 +389,14 @@ struct MainContentView: View {
 
         // No root path = nothing to navigate
         guard vm.explorerRootPath != nil else { return false }
+
+        // The Online Library page (topmost): Esc, Space / Return and the arrows act
+        // on the page; every bare key stops here so nothing reaches the hidden browser.
+        // ⌘-shortcuts go on to the menus, which treat the browser as hidden.
+        if OnlineLibraryStore.shared.isPageOpen {
+            if event.modifierFlags.contains(.command) { return false }
+            return OnlineLibraryStore.shared.handleKey(event.keyCode)
+        }
 
         // The Trim page: Esc closes, Space plays; the browser's bare keys stop here.
         if vm.isTrimPageActive {

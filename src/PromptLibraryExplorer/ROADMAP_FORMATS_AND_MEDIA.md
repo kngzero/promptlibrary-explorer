@@ -238,6 +238,8 @@ The artofficial.world website repo (`/Art Official/website`) is only a static ma
 
 ### TODO 2 — Link the Art Official account: generate locally, view the online library, generate straight into folders
 
+> **Built 2026-10-07 (steps 1 and 4, read-only):** Settings ▸ Art Official (email + password and Google via `artofficial://auth-callback`, Keychain session, plan and credits) and Library ▸ Online Library… (grid, folder filter, Download / Back Up All New into a folder that mirrors the web folders). Production `generation_persistence_enabled` is **on**. Nothing is ever written to or deleted from the server. Originals and thumbnails are downloaded once into the online cache and saved from there (APFS clones). Code: `Services/ArtOfficialAPI.swift`, `ArtOfficialAccount.swift`, `OnlineLibraryStore.swift`, `OnlineLibrarySaver.swift`, `Views/OnlineLibrary/`. Generation (steps 2–3) is not built.
+
 **Plan** (this replaces the assumptions in `ACCOUNT_FUNCTIONALITY_PLAN.md`; its architecture still applies):
 1. **Sign in / account page.**
    - Email + password works today. Google via `ASWebAuthenticationSession` + PKCE needs the Mac callback URL added to the redirect list. That's a one-time dashboard change: **your action**.

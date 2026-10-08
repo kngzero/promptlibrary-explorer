@@ -8,6 +8,7 @@ import SwiftUI
 /// Declaration order is the order pages appear within their group.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     case appearance
+    case artOfficial
     case integrations
     case filters
     case fileOperations
@@ -23,7 +24,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var group: SettingsPageGroup {
         switch self {
-        case .appearance, .integrations:
+        case .appearance, .artOfficial, .integrations:
             return .general
         case .filters, .fileOperations, .export, .libraryIndex, .ingest, .generators:
             return .library
@@ -36,6 +37,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .appearance:
             return "Appearance"
+        case .artOfficial:
+            return "Art Official"
         case .integrations:
             return "Integrations"
         case .filters:
@@ -63,6 +66,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .appearance:
             return "circle.lefthalf.filled"
+        case .artOfficial:
+            return "person.crop.circle"
         case .integrations:
             return "puzzlepiece.extension"
         case .filters:
@@ -91,6 +96,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .appearance:
             return "Theme and colour behaviour across the whole app."
+        case .artOfficial:
+            return "Your app.artofficial.world account, and downloads of your online library. Nothing online is ever changed."
         case .integrations:
             return "Spotlight search, Shortcuts and promptlibrary:// links, and online-only cloud files."
         case .filters:

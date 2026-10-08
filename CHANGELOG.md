@@ -12,6 +12,18 @@ Docs-only changes don't bump the version. The version lives in `src/PromptLibrar
 
 Versions before 1.11.01 were assigned retroactively to the commits on `app-overhaul-2026-09`.
 
+## 1.16.01 — Clear Recents asks first
+- **Sidebar ▸ Recent ▸ Clear Recents** confirms in place: the first click turns the row into "Clear all?" with Cancel and a red Clear. It goes back on its own after 5 seconds, or when the Recent section is collapsed.
+- **File ▸ Open Recent ▸ Clear Recents** asks with an alert, saying how many folders it removes. Cancel is the default button.
+
+## 1.16.00 — Online Library (Art Official account)
+- **Sidebar ▸ Online Library**: sign in with your app.artofficial.world account (email and password, or Google) in a sign-in window laid out like the website's. Signed in, your name sits in the sidebar with your online sources under it: All, Favorites, Unsorted, Hidden and each web folder, then Sign Out.
+- **Online Library page**: picking a source opens your generations over the browser, laid out like it: a thumbnail grid with the same size slider, a Details column, and a full-window lightbox (Space or Return; ← → step; Esc closes). Select All and Deselect All (⌥⌘A, new in the Edit menu) act on the page while it's open. Library ▸ Online Library opens it too.
+- **Download, back up and .plib**: download the selection, or **Back Up All New** into a download folder where each web folder becomes a subfolder (the rest go in Unsorted). Files are named `<date time> <short hash>.<ext>`, reference images (optional) go in a `References` subfolder, and files already saved are skipped. PNG and JPEG files get the prompt and model embedded; blind generations get no prompt. .plib downloads follow the web app's plan rule (Pro and up; blind generations Ultra and up).
+- **Settings ▸ Art Official**: sign in or out, plan and credits, the download folder, whether backups include hidden generations and reference images, and **Clear Online Cache**.
+- **Read-only**: the app only lists and downloads. It never changes or deletes anything online.
+- Each file is downloaded once into the online cache (`~/Library/Caches/com.artofficial.promptlibrary-explorer/online-library`) and saved from there, so a saved copy is an APFS clone that takes no extra disk space.
+
 ## 1.15.01 — Flat suite icons
 
 - **New branding.** The app icon is the suite's flat Explorer icon: the 2 × 2 glyph (Mood arch, Story bubble, images circle, Stack S) in its app colours on a solid `#141414` tile, with no gradient or sheen. The titlebar shows the same glyph, in the light or dark cell colours to match the appearance, instead of the Art Official mark.

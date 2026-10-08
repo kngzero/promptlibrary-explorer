@@ -92,6 +92,8 @@ struct SettingsView: View {
         switch selection {
         case .appearance:
             AppearanceSettingsPage()
+        case .artOfficial:
+            ArtOfficialSettingsPage()
         case .integrations:
             IntegrationSettingsPage()
         case .filters:

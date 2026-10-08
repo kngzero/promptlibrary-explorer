@@ -1792,6 +1792,20 @@ final class ExplorerViewModel {
         recentFolders = RecentHistoryService.shared.loadRecentFolders()
     }
 
+    /// File menu entry point: asks with an alert. The sidebar and first-run list
+    /// confirm inline instead and call `clearRecentFolders()` directly.
+    func confirmClearRecentFolders() {
+        guard !recentFolders.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Clear Recent Folders?"
+        alert.informativeText = "This removes all \(recentFolders.count) folder\(recentFolders.count == 1 ? "" : "s") from the Recent list. The folders themselves aren't touched."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Clear Recents")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        clearRecentFolders()
+    }
+
     func clearRecentFolders() {
         RecentHistoryService.shared.clearRecentFolders()
         recentFolders = []

@@ -96,6 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Settings (or another auxiliary window) is key with no text field
         // focused: don't select the browser's items behind it.
         guard !ModalKeyGuard.isAuxiliaryWindowKey else { return }
+        // The Online Library page covers the browser: select its items instead.
+        if OnlineLibraryStore.shared.isPageOpen {
+            OnlineLibraryStore.shared.selectAll()
+            return
+        }
         guard let viewModel, !viewModel.isModalBlockingCommands, !viewModel.lightboxOpen,
               !viewModel.isSimilarImagesPageActive, !viewModel.isComparePageActive
         else { return }
@@ -106,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard menuItem.action == #selector(selectAll(_:)) else { return true }
         guard let viewModel, !ModalKeyGuard.isAuxiliaryWindowKey else { return false }
+        if OnlineLibraryStore.shared.isPageOpen { return !OnlineLibraryStore.shared.items.isEmpty }
         return !viewModel.isModalBlockingCommands
             && !viewModel.lightboxOpen
             && !viewModel.isSimilarImagesPageActive
@@ -142,6 +148,7 @@ struct PromptLibraryExplorerApp: App {
                 .ingestSheetsHost()
                 .mediaSheetsHost()
                 .promptSheetsHost()
+                .artOfficialSignInHost()
                 // Welcome tour (Views/Onboarding): first launch, Help ▸ Welcome Tour….
                 .onboardingHost()
                 .environment(explorerVM)
@@ -167,6 +174,15 @@ struct PromptLibraryExplorerApp: App {
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: SettingsView.defaultSize.width, height: SettingsView.defaultSize.height)
+
+        // Sidebar ▸ Online Library ▸ Sign In…: the Art Official account sign-in.
+        Window("Sign In to Art Official", id: ArtOfficialSignInWindow.windowID) {
+            ArtOfficialSignInWindow()
+                .preferredColorScheme(explorerVM.appearanceMode.preferredColorScheme)
+        }
+        // Full-bleed like the website's login: no title strip, just the traffic lights.
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
     }
 
     @CommandsBuilder
@@ -198,7 +214,7 @@ struct PromptLibraryExplorerApp: App {
                     .disabled(explorerVM.recentFolders.isEmpty)
 
                     Button("Clear Recents") {
-                        explorerVM.clearRecentFolders()
+                        explorerVM.confirmClearRecentFolders()
                     }
                     .disabled(explorerVM.recentFolders.isEmpty)
                 }
@@ -359,6 +375,20 @@ struct PromptLibraryExplorerApp: App {
                 .disabled(!canRedo)
             }
             CommandGroup(after: .pasteboard) {
+                // Edit ▸ Deselect All (⌥⌘A): the Online Library page's selection while
+                // it's open, else the browser's. Menu-only (no key-monitor case).
+                Button("Deselect All") {
+                    if OnlineLibraryStore.shared.isPageOpen {
+                        OnlineLibraryStore.shared.selection = []
+                    } else {
+                        run { explorerVM.clearSelection() }
+                    }
+                }
+                .keyboardShortcut("a", modifiers: [.command, .option])
+                .disabled(isBlocked || (OnlineLibraryStore.shared.isPageOpen
+                    ? OnlineLibraryStore.shared.selection.isEmpty
+                    : browserHidden || explorerVM.selectedIndices.isEmpty))
+
                 Divider()
 
                 Button("Copy Prompt") {
@@ -725,6 +755,17 @@ struct PromptLibraryExplorerApp: App {
                 }
                 .disabled(isBlocked)
 
+                // Art Official account (Views/OnlineLibrary): the Online Library
+                // page, or the sign-in window when signed out. No key equivalent.
+                Button("Online Library") {
+                    if ArtOfficialAccount.shared.isSignedIn {
+                        OnlineLibraryStore.shared.open(.all)
+                    } else {
+                        NotificationCenter.default.post(name: .openArtOfficialSignIn, object: nil)
+                    }
+                }
+                .disabled(isBlocked || explorerVM.explorerRootPath == nil)
+
                 // Prompt workflows (Views/Prompts). No key equivalents.
                 Group {
                     Button("Prompt Builder…") {
@@ -997,7 +1038,7 @@ struct PromptLibraryExplorerApp: App {
     /// The Similar Images page covers the browser: browser-only commands are
     /// disabled; Cull, Copy Prompt, Copy Path, Reveal and More Like This act on
     /// the page's focused card instead of the hidden selection.
-    private var browserHidden: Bool { explorerVM.isSimilarImagesPageActive || explorerVM.isComparePageActive || explorerVM.isEditorPageActive || explorerVM.isMapTimelinePageActive || explorerVM.isTrimPageActive }
+    private var browserHidden: Bool { explorerVM.isSimilarImagesPageActive || explorerVM.isComparePageActive || explorerVM.isEditorPageActive || explorerVM.isMapTimelinePageActive || explorerVM.isTrimPageActive || OnlineLibraryStore.shared.isPageOpen }
 
     /// Cull menu actions: the lightbox's item while it's open, else the selection.
     private func cull(_ action: CullAction) {

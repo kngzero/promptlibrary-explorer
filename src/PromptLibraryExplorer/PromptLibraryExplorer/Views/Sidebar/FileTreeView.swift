@@ -26,6 +26,9 @@ struct FileTreeView: View {
                     FavoriteItemView(name: "Pictures", icon: "photo", favorite: .pictures)
                 }
 
+                // Art Official account and its online library (Views/OnlineLibrary)
+                OnlineLibrarySidebarSection()
+
                 // Ingest Inbox (only with a watched folder configured)
                 InboxSidebarSection()
 
@@ -527,27 +530,78 @@ struct RecentFoldersSidebarSection: View {
                     .padding(.vertical, AppSpacing.xxs)
                 }
 
+                ClearRecentsRow { vm.clearRecentFolders() }
+                    .padding(.vertical, AppSpacing.xxs)
+                }
+            }
+        }
+    }
+}
+
+/// "Clear Recents" that confirms in place: the first click swaps the row for
+/// Cancel / Clear, so a stray click can't wipe the list. Reverts on its own
+/// after a few seconds, or when the row goes away (section collapsed).
+private struct ClearRecentsRow: View {
+    let onClear: () -> Void
+
+    @State private var isConfirming = false
+    @State private var revertTask: Task<Void, Never>?
+
+    var body: some View {
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: "xmark.circle")
+                .foregroundStyle(isConfirming ? Color.appError : Color.appSidebarSecondaryText)
+                .frame(width: 18)
+
+            if isConfirming {
+                Text("Clear all?")
+                    .font(.appSidebarItem)
+                    .foregroundStyle(Color.appSidebarSecondaryText)
+
+                Spacer(minLength: 0)
+
+                Button("Cancel") { setConfirming(false) }
+                    .buttonStyle(.plain)
+                    .font(.appSidebarItem)
+                    .foregroundStyle(Color.appSidebarSecondaryText)
+
+                Button("Clear") {
+                    setConfirming(false)
+                    onClear()
+                }
+                .buttonStyle(.plain)
+                .font(.appSidebarItemEmphasis)
+                .foregroundStyle(Color.appError)
+            } else {
                 Button {
-                    vm.clearRecentFolders()
+                    setConfirming(true)
                 } label: {
                     HStack(spacing: AppSpacing.md) {
-                        Image(systemName: "xmark.circle")
-                            .foregroundStyle(Color.appSidebarSecondaryText)
-                            .frame(width: 18)
-
                         Text("Clear Recents")
                             .font(.appSidebarItem)
                             .foregroundStyle(Color.appSidebarSecondaryText)
-
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.vertical, AppSpacing.xxs)
-                }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onDisappear { setConfirming(false) }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func setConfirming(_ confirming: Bool) {
+        revertTask?.cancel()
+        revertTask = nil
+        isConfirming = confirming
+        guard confirming else { return }
+        revertTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            isConfirming = false
         }
     }
 }
