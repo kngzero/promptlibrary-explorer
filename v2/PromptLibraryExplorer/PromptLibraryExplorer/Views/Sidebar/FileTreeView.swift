@@ -272,11 +272,15 @@ private struct SidebarSectionStart: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             if !isFirst {
+                // The header label sits midway between this rule and the
+                // next: the List already adds ~10 pt of row inset below a
+                // header (its bottom inset + the next row's top), so the room
+                // goes under the rule instead of over it.
                 Rectangle()
                     .fill(Color.appBorder)
                     .frame(height: 1)
-                    .padding(.top, AppSpacing.md)
-                    .padding(.bottom, AppSpacing.sm)
+                    .padding(.top, 0)
+                    .padding(.bottom, 10)
                     .accessibilityHidden(true)
             }
             content

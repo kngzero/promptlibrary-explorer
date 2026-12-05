@@ -189,28 +189,28 @@ struct VideoTransportBar: View {
         .overlay(alignment: .bottom) {
             if isVolumeOpen {
                 volumePopUp
-                    // Its bottom sits just above the bar (button 28 + bar padding + a gap).
-                    .alignmentGuide(VerticalAlignment.bottom) { d in d[.bottom] + 28 + 8 + 10 }
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    // Lifted clear of the bar: from the 28 pt button's bottom,
+                    // past the button, the rest of the bar (36 pt row, 8 pt
+                    // padding) and an 8 pt gap. Offset moves the hit area too.
+                    .fixedSize()
+                    .offset(y: -Self.volumePopUpLift)
+                    .transition(.opacity)
             }
         }
     }
 
+    /// Button (28) + half the row's extra height ((36 - 28) / 2) + bar
+    /// padding (8) + gap (8).
+    private static let volumePopUpLift: CGFloat = 28 + 4 + 8 + 8
+
     private var volumePopUp: some View {
         VStack(spacing: 8) {
-            Slider(
-                value: Binding(get: { volume }, set: { setVolume($0) }),
-                in: 0...1
-            )
-            .controlSize(.small)
-            .tint(Color.appPrimaryText)
-            .frame(width: 100)
-            .rotationEffect(.degrees(-90))
-            .frame(width: 24, height: 100)
+            // A rotated system slider draws blank and keeps its old hit area,
+            // so the level is a small vertical slider of our own.
+            VerticalLevelSlider(value: volume) { setVolume($0) }
+                .frame(width: 28, height: 100)
             // Muted, the level still shows (what Unmute returns to), dimmed.
             .opacity(isMuted ? 0.45 : 1)
-            .accessibilityLabel("Volume")
-            .accessibilityValue("\(Int((volume * 100).rounded()))%")
 
             barButton(
                 isMuted ? "speaker.slash.fill" : "speaker.slash",
@@ -221,7 +221,7 @@ struct VideoTransportBar: View {
                 player.isMuted.toggle()
             }
         }
-        .padding(.top, 12)
+        .padding(.top, 14)
         .padding(.bottom, 7)
         .frame(width: 42)
         .background(Color.appOverlaySurface, in: Capsule())
@@ -627,4 +627,54 @@ private final class PlayerLayerViewRetainer {
 
     func retain(_ view: PlayerLayerView) { views[ObjectIdentifier(view)] = view }
     func release(_ view: PlayerLayerView) { views.removeValue(forKey: ObjectIdentifier(view)) }
+}
+
+
+/// A vertical 0…1 level: a thin track, a white fill and knob; click or drag
+/// anywhere along it. VoiceOver adjusts it in 10% steps.
+private struct VerticalLevelSlider: View {
+    let value: Double
+    let onChange: (Double) -> Void
+
+    private let knob: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geo in
+            let usable = max(geo.size.height - knob, 1)
+            let level = min(max(value, 0), 1)
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(Color.white.opacity(0.2))
+                    .frame(width: 4)
+                    .padding(.vertical, knob / 2)
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: 4, height: knob / 2 + usable * level)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                    .offset(y: -usable * level)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let fromBottom = geo.size.height - knob / 2 - drag.location.y
+                        onChange(min(max(Double(fromBottom / usable), 0), 1))
+                    }
+            )
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(Int((value * 100).rounded()))%")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onChange(min(value + 0.1, 1))
+            case .decrement: onChange(max(value - 0.1, 0))
+            @unknown default: break
+            }
+        }
+    }
 }
