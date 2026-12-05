@@ -1,30 +1,23 @@
 import SwiftUI
 
 /// What the title bar's tools are for right now. The title bar always shows
-/// the app's icon and name (TitlebarIdentityView); its tools follow the task.
-/// Controls for one section (search, filters, sort, media) stay in that
-/// section's own bar, and pages with their own header (Similar Images,
-/// Compare, Map / Timeline, Trim, Online Library) keep their actions there.
+/// the app's icon and name, centred on the window (TitlebarIdentityView), and
+/// otherwise stays clear: folder actions live at the top of the sidebar
+/// (SidebarToolbar), rating / flags / labels in the browser's status bar
+/// (CullingTools), and section controls in each section's own bar. Pages with
+/// their own header (Similar Images, Compare, Map / Timeline, Trim, Online
+/// Library) keep their actions there. Only the image editor adds a tool here:
+/// show / hide its inspector.
 enum TitlebarContext: Equatable {
-    /// The browser, nothing selected: folder actions.
-    case browsing
-    /// One or more files to rate (the browser selection, or the focused file
-    /// on Similar Images / Map / Timeline): stars, pick / reject, label.
-    case rating(count: Int)
-    /// The image editor: tools, undo / redo, compare, revert.
+    /// The image editor: the inspector toggle.
     case editing
-    /// A page whose own header carries its actions.
-    case page
+    /// Anything else: no tools.
+    case none
 }
 
 extension ExplorerViewModel {
     var titlebarContext: TitlebarContext {
-        if isEditorPageActive { return .editing }
-        if isComparePageActive || isTrimPageActive || OnlineLibraryStore.shared.isPageOpen { return .page }
-        let targets = cullTargets(for: .rating(0))
-        if !targets.isEmpty { return .rating(count: targets.count) }
-        if isSimilarImagesPageActive || isMapTimelinePageActive { return .page }
-        return .browsing
+        isEditorPageActive ? .editing : .none
     }
 }
 
@@ -34,44 +27,29 @@ struct TitlebarContextTools: View {
 
     var body: some View {
         switch vm.titlebarContext {
-        case .browsing:
-            browsingTools
-        case let .rating(count):
-            RatingTools(count: count)
         case .editing:
             if let session = vm.editorSession {
-                EditorToolbar(session: session)
-                    .fixedSize()
+                TitlebarIconButton(
+                    symbol: "sidebar.right",
+                    label: session.isInspectorVisible ? "Hide Inspector" : "Show Inspector",
+                    help: "Show / hide the inspector",
+                    tint: session.isInspectorVisible ? Color.appPrimaryText : nil
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        session.isInspectorVisible.toggle()
+                    }
+                }
             }
-        case .page:
+        case .none:
             EmptyView()
-        }
-    }
-
-    // MARK: Browsing
-
-    private var browsingTools: some View {
-        HStack(spacing: 4) {
-            TitlebarIconButton(symbol: "folder.badge.plus", label: "Open Folder", help: "Open Folder (⌘O)") {
-                Task { await vm.openFolder() }
-            }
-            TitlebarIconButton(symbol: "plus.rectangle.on.folder", label: "New Folder", help: "New Folder (⇧⌘N)", enabled: vm.canCreateFolder) {
-                vm.isShowingNewFolderPrompt = true
-            }
-            TitlebarDivider()
-            TitlebarIconButton(symbol: "arrow.uturn.backward", label: "Undo", help: vm.undoMenuTitle, enabled: vm.canUndoFolderAction) {
-                Task { await vm.undoLastFolderAction() }
-            }
-            TitlebarIconButton(symbol: "arrow.uturn.forward", label: "Redo", help: vm.redoMenuTitle, enabled: vm.canRedoFolderAction) {
-                Task { await vm.redoLastFolderAction() }
-            }
         }
     }
 }
 
-/// Stars, Pick / Reject and a label menu for the files `cullTargets` names.
+/// Stars, Pick / Reject and a label menu for the files `cullTargets` names,
+/// centred in the browser's status bar while files are selected.
 /// Same actions as the Cull menu and the bare keys (0–5, P, X, U, 6–9).
-private struct RatingTools: View {
+struct CullingTools: View {
     @Environment(ExplorerViewModel.self) private var vm
     let count: Int
 
@@ -90,7 +68,7 @@ private struct RatingTools: View {
         let label = shared { FinderLabel(labelNumber: vm.labelNumber(for: $0)) }
 
         HStack(spacing: 6) {
-            if count > 1 {
+            if count > 0 {
                 Text("\(count) selected")
                     .font(.appSans(12, .semibold))
                     .foregroundStyle(Color.appMuted)
@@ -158,7 +136,7 @@ private struct RatingTools: View {
     }
 }
 
-private struct TitlebarIconButton: View {
+struct TitlebarIconButton: View {
     let symbol: String
     let label: String
     let help: String
@@ -182,7 +160,7 @@ private struct TitlebarIconButton: View {
     }
 }
 
-private struct TitlebarDivider: View {
+struct TitlebarDivider: View {
     var body: some View {
         Rectangle()
             .fill(Color.appLine)

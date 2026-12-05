@@ -162,6 +162,21 @@ struct V2ChipLabel: View {
     }
 }
 
+/// A chip with only its icon (narrow windows), same pill as V2ChipLabel.
+struct V2IconChipLabel: View {
+    let icon: String
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.appIcon(13, weight: .semibold))
+            .foregroundStyle(Color.appPrimaryText)
+            .frame(width: 44, height: 40)
+            .background(Capsule().fill(Color.appPill))
+            .overlay(Capsule().strokeBorder(Color.appLine, lineWidth: 1))
+            .contentShape(Capsule())
+    }
+}
+
 /// A small badge on an image: scrim at 70% with white text.
 struct V2ScrimBadge: View {
     let text: String

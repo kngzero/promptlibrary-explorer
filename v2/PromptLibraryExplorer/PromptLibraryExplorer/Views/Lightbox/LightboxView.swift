@@ -315,6 +315,10 @@ struct LightboxView: View {
                 }
 
                 if currentImage == nil, currentVideoURL != nil {
+                    // J / L speed changes: "2×" over the middle of the video, then it fades.
+                    VideoSpeedHUD(player: videoPlayer)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
                     VideoTransportBar(
                         player: videoPlayer,
                         pictureInPicture: videoPictureInPicture,
@@ -376,14 +380,12 @@ struct LightboxView: View {
                 cullingChromeButtons
                 Button { closeLightbox() } label: {
                     Image(systemName: "xmark")
-                        .font(.appIcon(14, weight: .medium))
+                        .font(.appIcon(13, weight: .semibold))
                         .foregroundStyle(Color.appPrimaryText.opacity(0.9))
-                        .frame(width: 30, height: 30)
-                        .background(Color.appElevatedSurface, in: RoundedRectangle(cornerRadius: AppRadius.md))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: AppRadius.md)
-                                .strokeBorder(Color.appControlBorder, lineWidth: 1)
-                        )
+                        .frame(width: 32, height: 32)
+                        .background(Color.appElevatedSurface, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.appControlBorder, lineWidth: 1))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(AppAdaptiveButtonStyle())
                 .help("Close (Esc)")
@@ -411,6 +413,21 @@ struct LightboxView: View {
                                     .font(.appBody)
                                     .foregroundStyle(Color.appPrimaryText)
                                     .textSelection(.enabled)
+                            }
+                        }
+
+                        // Tools: Crop / Adjust / Export / Open With for images,
+                        // Trim / Save Frame / Export / Open With for videos.
+                        if currentDocument == nil, let item = currentItem, !item.isDirectory {
+                            if let videoURL = entry.videoURL {
+                                LightboxToolsBar(
+                                    item: item,
+                                    player: videoPlayer,
+                                    videoURL: videoURL,
+                                    onExportVideo: { saveCurrentVideo(entry: entry) }
+                                )
+                            } else if FileHelpers.isImageFile(item.name) {
+                                LightboxToolsBar(item: item)
                             }
                         }
 
@@ -455,11 +472,23 @@ struct LightboxView: View {
                                     copyButton(entry.prompt)
                                 }
                                 if promptExpanded.wrappedValue {
-                                    Text(entry.prompt)
-                                        .font(.appBody)
-                                        .foregroundStyle(Color.appPrimaryText.opacity(0.9))
-                                        .textSelection(.enabled)
-                                        .padding(.top, AppSpacing.xs)
+                                    // A tall box (260pt) that scrolls long prompts.
+                                    ScrollView {
+                                        Text(entry.prompt)
+                                            .font(.appBody)
+                                            .foregroundStyle(Color.appPrimaryText.opacity(0.9))
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(AppSpacing.md)
+                                    }
+                                    .frame(height: 260)
+                                    .background(Color.appCanvasBackground, in: RoundedRectangle(cornerRadius: AppRadius.md))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: AppRadius.md)
+                                            .strokeBorder(Color.appBorder, lineWidth: 1)
+                                    )
+                                    .padding(.top, AppSpacing.xs)
+                                    .accessibilityLabel("Prompt")
                                 }
                             }
                         }
@@ -517,15 +546,20 @@ struct LightboxView: View {
             if let entry = vm.selectedPromptEntry {
                 VStack(spacing: AppSpacing.md) {
                     if let videoURL = entry.videoURL {
-                        // Frame export and Trim (Views/Media).
-                        MediaLightboxVideoActions(
-                            videoURL: videoURL,
-                            player: videoPlayer,
-                            displayName: currentItem?.name ?? videoURL.lastPathComponent
-                        )
-                        actionButton(icon: "arrow.down.circle", label: "Save Video") {
-                            saveCurrentVideo(entry: entry)
+                        // Trim, Save Frame and Export are in the tools bar above.
+                        HStack(spacing: AppSpacing.sm) {
+                            actionButton(icon: "doc.on.clipboard", label: "Copy Frame") {
+                                let seconds = videoPlayer.currentTime().seconds
+                                videoPlayer.pause()
+                                MediaController.shared.copyFrame(of: videoURL, at: seconds.isFinite ? max(seconds, 0) : 0)
+                            }
+                            .help("Copy the frame on screen to the clipboard")
+                            actionButton(icon: "rectangle.split.3x1", label: "Frame Strip…") {
+                                MediaController.shared.saveFrameStrip(of: videoURL, displayName: currentItem?.name ?? videoURL.lastPathComponent)
+                            }
+                            .help("Save a contact strip of evenly spaced frames")
                         }
+                        .disabled(MediaController.shared.isSavingFrame)
                     } else if currentDocument != nil {
                         if currentImage != nil {
                             actionButton(icon: "arrow.down.circle", label: documentStep == nil ? "Save Rendered Image" : "Save Image") {

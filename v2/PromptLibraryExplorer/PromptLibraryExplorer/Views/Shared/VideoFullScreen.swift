@@ -9,7 +9,8 @@ import SwiftUI
 /// pointer stops moving it fades, with the pointer, after a few seconds
 /// (playing or not; not while the pointer rests on the bar). Keys (handled by
 /// the window, before any view): Space play / pause, ← / → five seconds,
-/// J K L shuttle, , . a frame, F or Esc to leave.
+/// J K L shuttle (the new speed shows over the picture, then fades), , . a
+/// frame, F or Esc to leave.
 /// A click plays / pauses, a double-click leaves.
 @MainActor
 final class VideoFullScreen {
@@ -175,6 +176,10 @@ private struct VideoFullScreenView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.perform(.exit) }
                 .onTapGesture { model.togglePlayback() }
+
+            // J / L speed changes: "2×" in the middle of the screen, then it fades.
+            VideoSpeedHUD(player: model.player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             VideoTransportBar(player: model.player, isFullScreen: true, onFullScreen: { model.perform(.exit) })
                 .onHover { model.isHoveringControls = $0 }

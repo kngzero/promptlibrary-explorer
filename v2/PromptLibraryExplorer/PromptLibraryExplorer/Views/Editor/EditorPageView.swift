@@ -7,6 +7,9 @@ import SwiftUI
 /// Non-destructive: Done saves a recipe (one undoable step in the app's history);
 /// the file on disk is never changed. Esc / Cancel discards the session's changes
 /// (asking first when there are any). ⌘Z / ⇧⌘Z undo inside the session.
+/// The header holds Undo / Redo; the inspector holds the tool pill, the tool's
+/// sections and Cancel / Done. The title bar's one button shows / hides the inspector
+/// (`EditorSession.isInspectorVisible`).
 struct EditorPageView: View {
     @Environment(ExplorerViewModel.self) private var vm
     let session: EditorSession
@@ -14,17 +17,21 @@ struct EditorPageView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            // The tools (EditorToolbar) are in the window's title bar while
-            // editing (TitlebarContextTools).
             Divider().background(Color.appBorder)
             HStack(spacing: 0) {
                 EditorCanvasView(session: session)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Rectangle().fill(Color.appBorder).frame(width: 1)
-                EditorInspectorView(session: session)
-                    .frame(width: 280)
-                    .background(Color.appSurface.opacity(0.6))
+                if session.isInspectorVisible {
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.appBorder).frame(width: 1)
+                        EditorInspectorView(session: session)
+                            .frame(width: 280)
+                            .background(Color.appSurface.opacity(0.6))
+                    }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(.easeInOut(duration: 0.2), value: session.isInspectorVisible)
         }
         .background(Color.appBackground)
         .task(id: session.id) {
@@ -51,21 +58,23 @@ struct EditorPageView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: AppSpacing.lg)
-            // Esc is owned by the key monitor (no key equivalents here).
-            Button("Cancel") {
-                vm.requestCancelEditor()
+            // ⌘Z / ⇧⌘Z are owned by the key monitor (no key equivalents here).
+            Button { session.undo() } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.appIcon(13, weight: .medium))
             }
-            .buttonStyle(AppLabeledButtonStyle(height: 28, horizontalPadding: AppSpacing.lg))
-            .help("Close without saving (Esc)")
-            Button {
-                vm.closeEditor(save: true)
-            } label: {
-                Text("Done")
-                    .font(.appCalloutEmphasis)
+            .buttonStyle(InspectorRoundButtonStyle())
+            .disabled(!session.canUndo)
+            .help("Undo (⌘Z)")
+            .accessibilityLabel("Undo")
+            Button { session.redo() } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .font(.appIcon(13, weight: .medium))
             }
-            .buttonStyle(AppPrimaryButtonStyle(verticalPadding: AppSpacing.xs))
-            .disabled(session.isLoading || session.loadError != nil)
-            .help(session.isDirty ? "Save the edit (the file itself is never changed)" : "Back to the browser")
+            .buttonStyle(InspectorRoundButtonStyle())
+            .disabled(!session.canRedo)
+            .help("Redo (⇧⌘Z)")
+            .accessibilityLabel("Redo")
         }
         .padding(.horizontal, AppSpacing.xl)
         .padding(.vertical, AppSpacing.md)
@@ -81,7 +90,8 @@ struct EditorPageView: View {
     }
 }
 
-/// Tool picker, undo / redo, hold-to-compare and Revert to Original.
+/// Tool picker, undo / redo, hold-to-compare and Revert to Original in one row.
+/// No longer shown by the page (its pieces moved to the header and the inspector).
 struct EditorToolbar: View {
     @Environment(ExplorerViewModel.self) private var vm
     @Bindable var session: EditorSession
@@ -141,17 +151,16 @@ struct HoldToCompareButton: View {
     @State private var isPressed = false
 
     var body: some View {
-        Label("Hold to Compare", systemImage: "square.split.2x1")
-            .font(.appCaption)
-            .foregroundStyle(session.isComparing ? Color.appAccent : Color.appPrimaryText)
-            .padding(.horizontal, AppSpacing.md)
-            .frame(height: 26)
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.md)
-                    .fill(session.isComparing ? Color.appAccent.opacity(0.15) : Color.appElevatedSurface.opacity(0.6))
-            )
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.md).strokeBorder(Color.appControlBorder, lineWidth: 1))
-            .contentShape(Rectangle())
+        Label("Compare", systemImage: "square.split.2x1")
+            .font(.appSans(12, .semibold))
+            .lineLimit(1)
+            .foregroundStyle(session.isComparing ? Color.appChosenInk : Color.appPrimaryText)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(session.isComparing ? Color.appChosen : Color.clear))
+            .overlay(Capsule().strokeBorder(session.isComparing ? Color.clear : Color.appBorder, lineWidth: 1))
+            .contentShape(Capsule())
+            .fixedSize()
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in if !session.isComparing { session.isComparing = true } }

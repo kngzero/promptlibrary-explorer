@@ -25,9 +25,9 @@ struct OnlineLibraryPageView: View {
         // mounted beside the browser's own in MainContentView.
         // v2: two panels on the ground, 10pt apart.
         HStack(spacing: 10) {
+            // The grid sits straight on the ground (no panel frame), like the browser.
             OnlineLibraryGridColumn(source: source)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .v2Panel()
             if detailWidth > 0 {
                 // Lines up with the details panel it covers (5 + 10 pt of ground around it).
                 OnlineLibraryDetailColumn()
@@ -64,6 +64,10 @@ private struct OnlineLibraryGridColumn: View {
 
     private let spacing: CGFloat = 10
     private let padding: CGFloat = 20
+    /// The filter row's width; below 760 pt the folder and Favorites chips
+    /// show their icons only.
+    @State private var toolbarWidth: CGFloat = 1000
+    private var compactChips: Bool { toolbarWidth < 760 }
 
     /// The browser's base tile size (its thumbnail slider): 112…400 pt. Like the
     /// browser, the slider sets how many columns fit; the tiles then stretch so
@@ -174,27 +178,41 @@ private struct OnlineLibraryGridColumn: View {
                     ForEach(library.folders) { folder in sourceButton(.folder(folder.id)) }
                 }
             } label: {
-                V2ChipLabel(title: source == .all ? "All folders" : library.title(for: source), icon: "folder")
+                if compactChips {
+                    V2IconChipLabel(icon: "folder")
+                } else {
+                    V2ChipLabel(title: source == .all ? "All folders" : library.title(for: source), icon: "folder")
+                }
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .help(source == .all ? "All folders" : library.title(for: source))
             .accessibilityLabel("Folder")
 
             // Favorites on / off, as on the web (the folder menu lists it too).
             Button {
                 library.open(source == .favorites ? .all : .favorites)
             } label: {
-                V2ChipLabel(title: "Favorites", icon: source == .favorites ? "heart.fill" : "heart", showsChevron: false)
-                    .overlay(Capsule().strokeBorder(source == .favorites ? Color.appChosen : Color.clear, lineWidth: 1))
+                Group {
+                    if compactChips {
+                        V2IconChipLabel(icon: source == .favorites ? "heart.fill" : "heart")
+                    } else {
+                        V2ChipLabel(title: "Favorites", icon: source == .favorites ? "heart.fill" : "heart", showsChevron: false)
+                    }
+                }
+                .overlay(Capsule().strokeBorder(source == .favorites ? Color.appChosen : Color.clear, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .fixedSize()
+            .help("Favorites")
+            .accessibilityLabel("Favorites")
             .accessibilityAddTraits(source == .favorites ? [.isButton, .isSelected] : .isButton)
         }
         .padding(.horizontal, padding)
         .padding(.bottom, 14)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { toolbarWidth = $0 }
     }
 
     private func sourceButton(_ filter: OnlineLibraryFilter) -> some View {

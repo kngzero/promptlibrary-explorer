@@ -1,105 +1,153 @@
 import SwiftUI
 
-/// The editor's right-hand panel: the current tool's controls.
+/// The editor's right-hand inspector: the Crop & Rotate / Adjust pill, the current
+/// tool's sections (rules between them, each collapsible), then Cancel / Done.
 struct EditorInspectorView: View {
+    @Environment(ExplorerViewModel.self) private var vm
     @Bindable var session: EditorSession
 
+    private var isUnavailable: Bool { session.isLoading || session.loadError != nil }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                switch session.tool {
-                case .crop: cropControls
-                case .adjust: adjustControls
+        VStack(alignment: .leading, spacing: 0) {
+            InspectorPill(
+                options: EditorTool.allCases,
+                selected: session.tool,
+                onSelect: { session.tool = $0 },
+                title: \.title,
+                accessibilityLabel: "Editing tool"
+            )
+            .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch session.tool {
+                    case .crop: cropControls
+                    case .adjust: adjustControls
+                    }
                 }
-                Divider().background(Color.appBorder)
-                Text(session.recipe.summary)
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Edits are saved with your curation data (like ratings), not in the file. Exports and Send to Mood / Story use the edited version.")
-                    .font(.appFootnote)
-                    .foregroundStyle(Color.appMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(AppSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollIndicators(.never)
+            .disabled(isUnavailable)
+
+            // Both tools: see the original while held; drop every edit.
+            HStack(spacing: AppSpacing.sm) {
+                HoldToCompareButton(session: session)
+                Button {
+                    session.revertToOriginal()
+                } label: {
+                    Label("Revert to Original", systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
+                .disabled(session.recipe.isIdentity || isUnavailable)
+                .help("Remove every edit (crop, rotation, adjustments). Undoable until you close the editor.")
+            }
+            .padding(.vertical, 14)
+            .overlay(alignment: .top) { Rectangle().fill(Color.appLine).frame(height: 1) }
+
+            InspectorFooter(
+                note: "Done saves an editing recipe. The file on disk never changes.",
+                cancelHelp: "Close without saving (Esc)",
+                onCancel: { vm.requestCancelEditor() }
+            ) {
+                Button("Done") { vm.closeEditor(save: true) }
+                    .buttonStyle(InspectorChipButtonStyle(filled: true, height: 36, fullWidth: true))
+                    .disabled(isUnavailable)
+                    .help(session.isDirty ? "Save the edit (the file itself is never changed)" : "Back to the browser")
+            }
         }
-        .disabled(session.isLoading || session.loadError != nil)
+        .padding(18)
     }
 
     // MARK: Crop & Rotate
 
     @ViewBuilder
     private var cropControls: some View {
-        section("Aspect Ratio") {
+        InspectorSection("Aspect", showsRule: false) {
             Picker("Aspect Ratio", selection: Binding(
                 get: { session.recipe.aspect },
                 set: { session.setAspect($0) }
             )) {
-                ForEach(EditAspect.allCases) { aspect in
-                    Text(aspect.title).tag(aspect)
+                ForEach(EditAspect.menuOrder) { aspect in
+                    Text(aspect.menuTitle).tag(aspect)
+                }
+                if session.recipe.aspect == .custom {
+                    Divider()
+                    Text("Custom \(AspectNumberField.format(session.aspectNumbers.width)):\(AspectNumberField.format(session.aspectNumbers.height))")
+                        .tag(EditAspect.custom)
                 }
             }
             .labelsHidden()
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Aspect ratio")
+
+            HStack(spacing: AppSpacing.sm) {
+                AspectNumberField(label: "W", value: session.aspectNumbers.width) { width in
+                    session.setCustomAspect(EditAspectRatio(width: width, height: session.aspectNumbers.height))
+                }
+                Button { session.swapAspect() } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.appIcon(11, weight: .semibold))
+                }
+                .buttonStyle(InspectorRoundButtonStyle(diameter: 28))
+                .disabled(session.recipe.aspect == .square)
+                .help("Flip aspect ratio (W ↔ H)")
+                .accessibilityLabel("Swap width and height")
+                AspectNumberField(label: "H", value: session.aspectNumbers.height) { height in
+                    session.setCustomAspect(EditAspectRatio(width: session.aspectNumbers.width, height: height))
+                }
+                Button { session.toggleAspectLock() } label: {
+                    Image(systemName: session.isAspectLocked ? "lock.fill" : "lock.open")
+                        .font(.appIcon(11, weight: .semibold))
+                }
+                .buttonStyle(InspectorRoundButtonStyle(diameter: 28, active: session.isAspectLocked))
+                .help(session.isAspectLocked ? "Aspect ratio locked: click to unlock" : "Aspect ratio free: click to lock the crop's shape")
+                .accessibilityLabel("Lock aspect ratio")
+                .accessibilityValue(session.isAspectLocked ? "Locked" : "Unlocked")
+            }
+
             Button {
                 session.resetCrop()
             } label: {
                 Label("Reset Crop", systemImage: "crop")
-                    .font(.appCaption)
             }
-            .buttonStyle(AppLabeledButtonStyle(height: 26, horizontalPadding: AppSpacing.md))
+            .buttonStyle(InspectorChipButtonStyle())
             .help("The largest crop of this ratio")
         }
 
-        section("Straighten") {
-            HStack(spacing: AppSpacing.sm) {
-                Slider(
-                    value: Binding(
-                        get: { session.recipe.straighten },
-                        set: { session.setStraighten($0) }
-                    ),
-                    in: EditRecipe.straightenRange,
-                    onEditingChanged: { editing in
-                        if editing { session.beginInteraction() } else { session.endInteraction() }
-                    }
-                )
-                .accessibilityLabel("Straighten")
-                .accessibilityValue(String(format: "%.1f degrees", session.recipe.straighten))
-                Text(String(format: "%+.1f°", session.recipe.straighten))
-                    .font(.appMono)
-                    .foregroundStyle(Color.appPrimaryText)
-                    .frame(width: 52, alignment: .trailing)
-                resetButton(disabled: session.recipe.straighten == 0, label: "Reset straighten") {
-                    session.setStraightenDiscrete(0)
-                }
-            }
-            Text("The crop shrinks so no empty corners show. A finer grid appears while you drag.")
-                .font(.appFootnote)
-                .foregroundStyle(Color.appMuted)
-                .fixedSize(horizontal: false, vertical: true)
+        InspectorSection("Straighten", trailing: {
+            InspectorHeaderValue(text: String(format: "%.1f°", session.recipe.straighten))
+        }) {
+            InspectorSliderRow(
+                title: "Angle",
+                valueText: String(format: "%+.1f°", session.recipe.straighten),
+                value: Binding(
+                    get: { session.recipe.straighten },
+                    set: { session.setStraighten($0) }
+                ),
+                range: EditRecipe.straightenRange,
+                onEditingChanged: { editing in
+                    if editing { session.beginInteraction() } else { session.endInteraction() }
+                },
+                onReset: { session.setStraightenDiscrete(0) }
+            )
         }
 
-        section("Rotate & Flip") {
-            HStack(spacing: AppSpacing.sm) {
-                iconButton("rotate.left", help: "Rotate 90° Left", label: "Rotate left") { session.rotate(clockwise: false) }
-                iconButton("rotate.right", help: "Rotate 90° Right", label: "Rotate right") { session.rotate(clockwise: true) }
-                Divider().frame(height: 20)
-                iconButton("arrow.left.and.right.righttriangle.left.righttriangle.right", help: "Flip Horizontal", label: "Flip horizontal", active: session.recipe.flipHorizontal) {
+        InspectorSection("Rotate & Flip") {
+            HStack(spacing: 0) {
+                circleButton("rotate.left", help: "Rotate left 90°", label: "Rotate left") { session.rotate(clockwise: false) }
+                Spacer(minLength: 0)
+                circleButton("rotate.right", help: "Rotate right 90°", label: "Rotate right") { session.rotate(clockwise: true) }
+                Spacer(minLength: 0)
+                circleButton("arrow.left.and.right.righttriangle.left.righttriangle.right", help: "Flip horizontal", label: "Flip horizontal", active: session.recipe.flipHorizontal) {
                     session.flip(horizontal: true)
                 }
-                iconButton("arrow.up.and.down.righttriangle.up.righttriangle.down", help: "Flip Vertical", label: "Flip vertical", active: session.recipe.flipVertical) {
+                Spacer(minLength: 0)
+                circleButton("arrow.up.and.down.righttriangle.up.righttriangle.down", help: "Flip vertical", label: "Flip vertical", active: session.recipe.flipVertical) {
                     session.flip(horizontal: false)
                 }
             }
-            Button {
-                session.resetGeometry()
-            } label: {
-                Label("Reset Crop & Rotation", systemImage: "arrow.counterclockwise")
-                    .font(.appCaption)
-            }
-            .buttonStyle(AppLabeledButtonStyle(height: 26, horizontalPadding: AppSpacing.md))
-            .disabled(!session.recipe.hasGeometry)
         }
     }
 
@@ -107,81 +155,100 @@ struct EditorInspectorView: View {
 
     @ViewBuilder
     private var adjustControls: some View {
-        section("Light & Colour") {
+        InspectorSection("Light", showsRule: false) {
             adjustSlider("Exposure", value: \.exposure, range: EditRecipe.exposureRange, format: "%+.2f EV")
             adjustSlider("Contrast", value: \.contrast, range: EditRecipe.unitRange, format: "%+.2f")
+        }
+        InspectorSection("Colour") {
             adjustSlider("Saturation", value: \.saturation, range: EditRecipe.unitRange, format: "%+.2f")
             adjustSlider("Temperature", value: \.temperature, range: EditRecipe.unitRange, format: "%+.2f")
+            Button {
+                session.resetAdjustments()
+            } label: {
+                Label("Reset Adjustments", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(InspectorChipButtonStyle())
+            .disabled(!session.recipe.hasAdjustments)
+            .help("Set every adjustment back to zero")
         }
-        Button {
-            session.resetAdjustments()
-        } label: {
-            Label("Reset Adjustments", systemImage: "arrow.counterclockwise")
-                .font(.appCaption)
-        }
-        .buttonStyle(AppLabeledButtonStyle(height: 26, horizontalPadding: AppSpacing.md))
-        .disabled(!session.recipe.hasAdjustments)
     }
 
     private func adjustSlider(_ title: String, value keyPath: WritableKeyPath<EditRecipe, Double>, range: ClosedRange<Double>, format: String) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xxs) {
-            HStack {
-                Text(title)
-                    .font(.appCallout)
-                    .foregroundStyle(Color.appPrimaryText)
-                Spacer()
-                Text(String(format: format, session.recipe[keyPath: keyPath]))
-                    .font(.appMono)
-                    .foregroundStyle(Color.appMuted)
-                resetButton(disabled: session.recipe[keyPath: keyPath] == 0, label: "Reset \(title.lowercased())") {
-                    session.change { $0[keyPath: keyPath] = 0 }
-                }
-            }
-            Slider(
-                value: Binding(
-                    get: { session.recipe[keyPath: keyPath] },
-                    set: { newValue in session.interactiveChange { $0[keyPath: keyPath] = newValue } }
-                ),
-                in: range,
-                onEditingChanged: { editing in
-                    if editing { session.beginInteraction() } else { session.endInteraction() }
-                }
-            )
-            .accessibilityLabel(title)
-            .accessibilityValue(String(format: format, session.recipe[keyPath: keyPath]))
-        }
+        InspectorSliderRow(
+            title: title,
+            valueText: String(format: format, session.recipe[keyPath: keyPath]),
+            value: Binding(
+                get: { session.recipe[keyPath: keyPath] },
+                set: { newValue in session.interactiveChange { $0[keyPath: keyPath] = newValue } }
+            ),
+            range: range,
+            onEditingChanged: { editing in
+                if editing { session.beginInteraction() } else { session.endInteraction() }
+            },
+            onReset: { session.change { $0[keyPath: keyPath] = 0 } }
+        )
     }
 
     // MARK: Pieces
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(title.uppercased())
-                .font(.appIcon(10, weight: .semibold)).tracking(0.8)
-                .foregroundStyle(Color.appMuted)
-            content()
-        }
-    }
-
-    private func iconButton(_ systemName: String, help: String, label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+    private func circleButton(_ systemName: String, help: String, label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.appIcon(14, weight: .medium))
+                .font(.appIcon(15, weight: .medium))
         }
-        .buttonStyle(AppIconButtonStyle(width: 32, height: 30, restingForeground: active ? Color.appAccent : nil))
+        .buttonStyle(InspectorRoundButtonStyle(diameter: 44, active: active))
         .help(help)
         .accessibilityLabel(label)
         .accessibilityValue(active ? "On" : "")
     }
+}
 
-    private func resetButton(disabled: Bool, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.appCaption)
+/// "W [ 4 ]": a small number field that commits on Return or when it loses focus.
+struct AspectNumberField: View {
+    let label: String
+    let value: Double
+    let onCommit: (Double) -> Void
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    static func format(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.2f", value)
+    }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.xs) {
+            Text(label)
+                .font(.appSans(11, .semibold))
+                .foregroundStyle(Color.appMuted)
+            TextField(label, text: $text)
+                .textFieldStyle(.plain)
+                .font(.appMono)
+                .multilineTextAlignment(.trailing)
+                .focused($isFocused)
+                .onSubmit(commit)
+                .accessibilityLabel(label == "W" ? "Aspect width" : "Aspect height")
         }
-        .buttonStyle(AppIconButtonStyle(width: 22, height: 22, cornerRadius: AppRadius.sm, showsRestingChrome: false))
-        .disabled(disabled)
-        .help("Reset")
-        .accessibilityLabel(label)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .frame(maxWidth: .infinity)
+        .background(Capsule().fill(Color.appPill))
+        .overlay(Capsule().strokeBorder(isFocused ? Color.appPrimaryText.opacity(0.5) : Color.appBorder, lineWidth: 1))
+        .onAppear { text = Self.format(value) }
+        .onChange(of: value) { _, newValue in
+            if !isFocused { text = Self.format(newValue) }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { commit() }
+        }
+    }
+
+    private func commit() {
+        let cleaned = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        guard let number = Double(cleaned), number.isFinite, number > 0 else {
+            text = Self.format(value)
+            return
+        }
+        if abs(number - value) > 1e-9 { onCommit(number) }
+        text = Self.format(number)
     }
 }

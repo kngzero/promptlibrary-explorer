@@ -14,7 +14,9 @@ import Foundation
 //
 // JSON (schema `version` 1; every key optional, unknown keys ignored):
 //   { "version": 1, "crop": { "x", "y", "width", "height" },   // 0…1, top-left origin
-//     "aspect": "free" | "original" | "1:1" | "4:5" | "3:2" | "16:9" | "9:16" | "2:3",
+//     "aspect": "free" | "original" | "custom" | "1:1" | "4:5" | "5:4" | "3:2" | "2:3"
+//               | "4:3" | "3:4" | "16:9" | "9:16" | "21:9",
+//     "customAspect": { "width", "height" },                     // with "custom" only
 //     "straighten": -45…45 (degrees, positive = clockwise), "quarterTurns": 0…3,
 //     "flipHorizontal": bool, "flipVertical": bool,
 //     "exposure": -2…2 (EV), "contrast": -1…1, "saturation": -1…1, "temperature": -1…1 }
@@ -75,12 +77,18 @@ struct EditRect: Codable, Equatable, Hashable, Sendable {
 enum EditAspect: String, Codable, CaseIterable, Identifiable, Sendable {
     case free
     case original
+    /// The recipe's own W:H (`EditRecipe.customAspect`).
+    case custom
     case square = "1:1"
     case portrait4x5 = "4:5"
+    case landscape5x4 = "5:4"
     case landscape3x2 = "3:2"
     case landscape16x9 = "16:9"
     case portrait9x16 = "9:16"
     case portrait2x3 = "2:3"
+    case portrait3x4 = "3:4"
+    case landscape4x3 = "4:3"
+    case cinema21x9 = "21:9"
 
     var id: String { rawValue }
 
@@ -88,22 +96,52 @@ enum EditAspect: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .free: return "Free"
         case .original: return "Original"
+        case .custom: return "Custom"
         default: return rawValue
         }
+    }
+
+    /// Menu title: "4:5 Portrait", "21:9 Cinema".
+    var menuTitle: String {
+        switch self {
+        case .free, .original, .custom: return title
+        case .square: return "1:1 Square"
+        case .cinema21x9: return "21:9 Cinema"
+        default:
+            guard let ratio = ratio(originalRatio: 1) else { return title }
+            return "\(rawValue) \(ratio < 1 ? "Portrait" : "Landscape")"
+        }
+    }
+
+    /// The presets in menu order (Custom is offered only while it's in use).
+    static let menuOrder: [EditAspect] = [
+        .original, .free, .square, .portrait4x5, .landscape5x4, .portrait2x3, .landscape3x2,
+        .portrait3x4, .landscape4x3, .portrait9x16, .landscape16x9, .cinema21x9,
+    ]
+
+    /// W and H of a fixed preset ("4:5" → 4, 5); nil for Free, Original and Custom.
+    var numbers: (width: Double, height: Double)? {
+        let parts = rawValue.split(separator: ":").compactMap { Double($0) }
+        guard parts.count == 2 else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    /// The preset with W and H swapped (4:5 → 5:4), when there is one.
+    var swapped: EditAspect? {
+        guard let numbers else { return nil }
+        if numbers.width == numbers.height { return self }
+        return EditAspect(rawValue: "\(Int(numbers.height)):\(Int(numbers.width))")
     }
 
     /// Width / height of the output, or nil for Free. `originalRatio` is the output
     /// frame's ratio (the source's, turned by the quarter turns).
     func ratio(originalRatio: Double) -> Double? {
         switch self {
-        case .free: return nil
+        case .free, .custom: return nil
         case .original: return originalRatio
-        case .square: return 1
-        case .portrait4x5: return 4.0 / 5.0
-        case .landscape3x2: return 3.0 / 2.0
-        case .landscape16x9: return 16.0 / 9.0
-        case .portrait9x16: return 9.0 / 16.0
-        case .portrait2x3: return 2.0 / 3.0
+        default:
+            guard let numbers, numbers.height > 0 else { return nil }
+            return numbers.width / numbers.height
         }
     }
 
@@ -111,6 +149,16 @@ enum EditAspect: String, Codable, CaseIterable, Identifiable, Sendable {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = EditAspect(rawValue: raw) ?? .free
     }
+}
+
+/// A typed W:H for the Custom aspect (any positive numbers: 4 × 5, 1080 × 1350).
+struct EditAspectRatio: Codable, Equatable, Hashable, Sendable {
+    var width: Double
+    var height: Double
+
+    var isValid: Bool { width.isFinite && height.isFinite && width > 0 && height > 0 }
+    var ratio: Double? { isValid ? width / height : nil }
+    var swapped: EditAspectRatio { EditAspectRatio(width: height, height: width) }
 }
 
 struct EditRecipe: Codable, Equatable, Hashable, Sendable {
@@ -123,6 +171,8 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
     /// Normalized to the straightened frame (same size as the oriented source). nil = all.
     var crop: EditRect?
     var aspect: EditAspect = .free
+    /// W:H used when `aspect` is `.custom` (ignored otherwise).
+    var customAspect: EditAspectRatio?
     /// Degrees, positive = clockwise on screen.
     var straighten: Double = 0
     /// Clockwise quarter turns, 0…3.
@@ -139,7 +189,7 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
     static let identity = EditRecipe()
 
     enum CodingKeys: String, CodingKey {
-        case version, crop, aspect, straighten, quarterTurns, flipHorizontal, flipVertical
+        case version, crop, aspect, customAspect, straighten, quarterTurns, flipHorizontal, flipVertical
         case exposure, contrast, saturation, temperature
         case rotation   // legacy / hand-written: degrees, a multiple of 90
     }
@@ -153,6 +203,7 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         crop = try? c.decodeIfPresent(EditRect.self, forKey: .crop)
         aspect = (try? c.decodeIfPresent(EditAspect.self, forKey: .aspect)) ?? .free
+        customAspect = try? c.decodeIfPresent(EditAspectRatio.self, forKey: .customAspect)
         straighten = double(.straighten)
         if let turns = try? c.decodeIfPresent(Int.self, forKey: .quarterTurns) {
             quarterTurns = turns
@@ -173,6 +224,7 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
         try c.encode(version, forKey: .version)
         try c.encodeIfPresent(crop, forKey: .crop)
         if aspect != .free { try c.encode(aspect, forKey: .aspect) }
+        if aspect == .custom { try c.encodeIfPresent(customAspect, forKey: .customAspect) }
         if straighten != 0 { try c.encode(straighten, forKey: .straighten) }
         if quarterTurns != 0 { try c.encode(quarterTurns, forKey: .quarterTurns) }
         if flipHorizontal { try c.encode(true, forKey: .flipHorizontal) }
@@ -184,6 +236,12 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
     }
 
     // MARK: Queries
+
+    /// Output width / height the aspect locks (nil = Free). `frameRatio` is the output
+    /// frame's ratio (the source's, turned by the quarter turns), for Original.
+    func lockedOutputRatio(frameRatio: Double) -> Double? {
+        aspect == .custom ? customAspect?.ratio : aspect.ratio(originalRatio: frameRatio)
+    }
 
     var hasGeometry: Bool {
         !(crop?.isFull ?? true) || straighten != 0 || quarterTurns != 0 || flipHorizontal || flipVertical
@@ -207,6 +265,16 @@ struct EditRecipe: Codable, Equatable, Hashable, Sendable {
         copy.version = max(1, version)
         copy.straighten = round6(min(max(straighten, Self.straightenRange.lowerBound), Self.straightenRange.upperBound))
         copy.quarterTurns = ((quarterTurns % 4) + 4) % 4
+        if copy.aspect == .custom {
+            if let custom = customAspect, custom.isValid {
+                copy.customAspect = EditAspectRatio(width: round6(custom.width), height: round6(custom.height))
+            } else {
+                copy.aspect = .free
+                copy.customAspect = nil
+            }
+        } else {
+            copy.customAspect = nil
+        }
         copy.exposure = round6(min(max(exposure, Self.exposureRange.lowerBound), Self.exposureRange.upperBound))
         copy.contrast = round6(min(max(contrast, -1), 1))
         copy.saturation = round6(min(max(saturation, -1), 1))
@@ -304,6 +372,13 @@ enum EditGeometry {
         guard sourceSize.width > 0, sourceSize.height > 0 else { return 1 }
         let ratio = Double(sourceSize.width / sourceSize.height)
         return quarterTurns % 2 == 1 ? 1 / ratio : ratio
+    }
+
+    /// The output aspect `recipe` locks (preset or Custom W:H), as a crop-space PIXEL ratio.
+    static func cropPixelRatio(for recipe: EditRecipe, sourceSize: CGSize) -> Double? {
+        let frame = frameRatio(sourceSize: sourceSize, quarterTurns: recipe.quarterTurns)
+        guard let output = recipe.lockedOutputRatio(frameRatio: frame), output > 0 else { return nil }
+        return recipe.quarterTurns % 2 == 1 ? 1 / output : output
     }
 
     /// The output aspect `aspect` asks for, expressed as a crop-space PIXEL ratio.

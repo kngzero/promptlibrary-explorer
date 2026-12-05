@@ -1,4 +1,54 @@
+import AppKit
 import SwiftUI
+
+/// Puts `TitlebarIdentityView` in the window's title bar, centred on the
+/// window itself, so sidebars opening or closing never move it. It takes no
+/// clicks (the title bar still drags the window) and hides while the title
+/// bar's toolbar is hidden (lightbox).
+struct WindowCentredTitle: NSViewRepresentable {
+    @Environment(ExplorerViewModel.self) private var vm
+
+    func makeNSView(context: Context) -> TitleAnchorView { TitleAnchorView() }
+
+    func updateNSView(_ view: TitleAnchorView, context: Context) {
+        view.titleHidden = vm.lightboxOpen || OnlineLibraryStore.shared.previewOpen
+    }
+
+    final class TitleAnchorView: NSView {
+        private var titleView: PassthroughHostingView<TitlebarIdentityView>?
+
+        var titleHidden = false {
+            didSet { titleView?.isHidden = titleHidden }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, titleView == nil,
+                  let titlebar = window.standardWindowButton(.closeButton)?.superview
+            else { return }
+            let hosting = PassthroughHostingView(rootView: TitlebarIdentityView())
+            hosting.translatesAutoresizingMaskIntoConstraints = false
+            hosting.isHidden = titleHidden
+            titlebar.addSubview(hosting)
+            NSLayoutConstraint.activate([
+                hosting.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
+                hosting.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
+            ])
+            titleView = hosting
+        }
+
+        override func removeFromSuperview() {
+            titleView?.removeFromSuperview()
+            titleView = nil
+            super.removeFromSuperview()
+        }
+    }
+}
+
+/// A hosting view that lets clicks through to the title bar.
+final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
 
 struct TitlebarIdentityView: View {
     private let logoHeight: CGFloat = 16

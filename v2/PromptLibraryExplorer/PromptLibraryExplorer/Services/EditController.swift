@@ -204,6 +204,8 @@ final class EditorSession: Identifiable {
     var isStraightening = false
     /// Reopen the lightbox on this file when the editor closes.
     var returnToLightbox = false
+    /// The inspector beside the canvas (the title bar's show / hide button).
+    var isInspectorVisible = true
 
     @ObservationIgnored private var isLoadStarted = false
     /// The crop follows straighten / aspect changes until the user drags it.
@@ -238,9 +240,39 @@ final class EditorSession: Identifiable {
         recipe.swapsAxes ? CGSize(width: sourceSize.height, height: sourceSize.width) : sourceSize
     }
 
-    /// Output ratio the aspect preset locks (nil = free).
+    /// Output ratio the aspect preset (or Custom W:H) locks (nil = free).
     var lockedOutputRatio: Double? {
-        recipe.aspect.ratio(originalRatio: EditGeometry.frameRatio(sourceSize: sourceSize, quarterTurns: recipe.quarterTurns))
+        recipe.lockedOutputRatio(frameRatio: EditGeometry.frameRatio(sourceSize: sourceSize, quarterTurns: recipe.quarterTurns))
+    }
+
+    /// True while the crop keeps a ratio (any aspect but Free).
+    var isAspectLocked: Bool { recipe.aspect != .free }
+
+    /// The W and H the inspector's fields show: the preset's numbers, the Custom W:H,
+    /// Original's pixel ratio (reduced), or for Free the crop's output pixel size.
+    var aspectNumbers: EditAspectRatio {
+        switch recipe.aspect {
+        case .custom:
+            if let custom = recipe.customAspect, custom.isValid { return custom }
+        case .free:
+            break
+        case .original:
+            return Self.reduced(displayFrameSize)
+        default:
+            if let numbers = recipe.aspect.numbers { return EditAspectRatio(width: numbers.width, height: numbers.height) }
+        }
+        let size = outputSize
+        return EditAspectRatio(width: size.width.rounded(), height: size.height.rounded())
+    }
+
+    /// W:H reduced by their greatest common divisor (3000 × 2000 → 3 × 2); sizes that
+    /// don't reduce to small numbers stay in pixels.
+    static func reduced(_ size: CGSize) -> EditAspectRatio {
+        var a = Int(size.width.rounded()), b = Int(size.height.rounded())
+        guard a > 0, b > 0 else { return EditAspectRatio(width: 1, height: 1) }
+        let w = a, h = b
+        while b != 0 { (a, b) = (b, a % b) }
+        return EditAspectRatio(width: Double(w / a), height: Double(h / a))
     }
 
     // MARK: Loading
@@ -337,8 +369,21 @@ final class EditorSession: Identifiable {
     func rotate(clockwise: Bool) {
         change { recipe in
             recipe.quarterTurns += clockwise ? 1 : 3
-            // A fixed non-square ratio would turn with the image; keep the crop as is.
-            if ![.free, .original, .square].contains(recipe.aspect) { recipe.aspect = .free }
+            // The crop turns with the image, so a locked ratio turns too (4:5 → 5:4):
+            // the lock stays and the crop is kept as is.
+            switch recipe.aspect {
+            case .free, .original:
+                break
+            case .custom:
+                recipe.customAspect = recipe.customAspect?.swapped
+            default:
+                if let swapped = recipe.aspect.swapped {
+                    recipe.aspect = swapped
+                } else if let numbers = recipe.aspect.numbers {
+                    recipe.aspect = .custom
+                    recipe.customAspect = EditAspectRatio(width: numbers.height, height: numbers.width)
+                }
+            }
         }
     }
 
@@ -350,15 +395,81 @@ final class EditorSession: Identifiable {
 
     func setAspect(_ aspect: EditAspect) {
         guard sourceSize.width > 0 else { return }
+        if aspect == .custom {
+            // Custom starts from the numbers the fields show now.
+            setCustomAspect(aspectNumbers)
+            return
+        }
         change { recipe in
             recipe.aspect = aspect
-            let ratio = EditGeometry.cropPixelRatio(for: aspect, sourceSize: sourceSize, quarterTurns: recipe.quarterTurns)
-            guard ratio != nil else { return }
-            if autoCrop || recipe.crop == nil {
-                recipe.crop = EditGeometry.maxCrop(ratio: ratio, angle: recipe.straighten, sourceSize: sourceSize)
-            } else {
-                recipe.crop = EditGeometry.applyingRatio(ratio, to: recipe.crop ?? .full, angle: recipe.straighten, sourceSize: sourceSize)
+            applyLockedRatio(&recipe)
+        }
+    }
+
+    /// Typed W × H: the crop takes that ratio and keeps it (Custom, locked).
+    func setCustomAspect(_ numbers: EditAspectRatio) {
+        guard sourceSize.width > 0, numbers.isValid else { return }
+        change { recipe in
+            recipe.aspect = .custom
+            recipe.customAspect = numbers
+            applyLockedRatio(&recipe)
+        }
+    }
+
+    /// W ↔ H: 4:5 becomes 5:4 (Custom and Original swap their numbers; Free turns the
+    /// crop's own shape once and stays free).
+    func swapAspect() {
+        guard sourceSize.width > 0 else { return }
+        let numbers = aspectNumbers.swapped
+        // Free reshapes the crop by hand: it stops following straighten / aspect.
+        if recipe.aspect == .free { autoCrop = false }
+        change { recipe in
+            switch recipe.aspect {
+            case .free:
+                guard let ratio = numbers.ratio else { return }
+                let pixel = recipe.quarterTurns % 2 == 1 ? 1 / ratio : ratio
+                recipe.crop = EditGeometry.applyingRatio(pixel, to: recipe.crop ?? .full, angle: recipe.straighten, sourceSize: sourceSize)
+                return
+            case .square:
+                return
+            case .original, .custom:
+                recipe.aspect = .custom
+                recipe.customAspect = numbers
+            default:
+                if let swapped = recipe.aspect.swapped {
+                    recipe.aspect = swapped
+                } else {
+                    recipe.aspect = .custom
+                    recipe.customAspect = numbers
+                }
             }
+            applyLockedRatio(&recipe)
+        }
+    }
+
+    /// Locked: the crop keeps its ratio when dragged. Unlocking makes it Free (the crop
+    /// stays); locking keeps the crop's current shape as a Custom W:H.
+    func toggleAspectLock() {
+        guard sourceSize.width > 0 else { return }
+        if isAspectLocked {
+            change { $0.aspect = .free }
+        } else {
+            let numbers = Self.reduced(outputSize)
+            change { recipe in
+                recipe.aspect = .custom
+                recipe.customAspect = numbers
+            }
+        }
+    }
+
+    /// Fits the crop to the ratio `recipe` locks (no change for Free).
+    private func applyLockedRatio(_ recipe: inout EditRecipe) {
+        let ratio = EditGeometry.cropPixelRatio(for: recipe, sourceSize: sourceSize)
+        guard ratio != nil else { return }
+        if autoCrop || recipe.crop == nil {
+            recipe.crop = EditGeometry.maxCrop(ratio: ratio, angle: recipe.straighten, sourceSize: sourceSize)
+        } else {
+            recipe.crop = EditGeometry.applyingRatio(ratio, to: recipe.crop ?? .full, angle: recipe.straighten, sourceSize: sourceSize)
         }
     }
 
@@ -382,7 +493,7 @@ final class EditorSession: Identifiable {
     }
 
     private func cropFollowingStraighten(_ recipe: EditRecipe) -> EditRect? {
-        let ratio = EditGeometry.cropPixelRatio(for: recipe.aspect, sourceSize: sourceSize, quarterTurns: recipe.quarterTurns)
+        let ratio = EditGeometry.cropPixelRatio(for: recipe, sourceSize: sourceSize)
         if autoCrop {
             let rect = EditGeometry.maxCrop(ratio: ratio, angle: recipe.straighten, sourceSize: sourceSize)
             return rect.isFull ? nil : rect
@@ -406,7 +517,7 @@ final class EditorSession: Identifiable {
         guard sourceSize.width > 0 else { return }
         autoCrop = true
         change { recipe in
-            let ratio = EditGeometry.cropPixelRatio(for: recipe.aspect, sourceSize: sourceSize, quarterTurns: recipe.quarterTurns)
+            let ratio = EditGeometry.cropPixelRatio(for: recipe, sourceSize: sourceSize)
             let rect = EditGeometry.maxCrop(ratio: ratio, angle: recipe.straighten, sourceSize: sourceSize)
             recipe.crop = rect.isFull ? nil : rect
         }

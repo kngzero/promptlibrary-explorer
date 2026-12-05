@@ -16,6 +16,18 @@ struct FileTreeView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            SidebarToolbar()
+            Rectangle()
+                .fill(Color.appLine)
+                .frame(height: 1)
+                .padding(.horizontal, 14)
+                .accessibilityHidden(true)
+            treeBody
+        }
+    }
+
+    private var treeBody: some View {
         ScrollViewReader { proxy in
             List {
                 // Favorites
@@ -609,5 +621,67 @@ private struct RecentFolderRow: View {
                 onRemove()
             }
         }
+    }
+}
+
+
+/// The sidebar's top row: Open Folder, then Undo / Redo for folder actions
+/// (move, rename, delete…). These used to sit in the title bar.
+private struct SidebarToolbar: View {
+    @Environment(ExplorerViewModel.self) private var vm
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                Task { await vm.openFolder() }
+            } label: {
+                Label("Open Folder", systemImage: "folder.badge.plus")
+                    .font(.appSans(12, .semibold))
+                    .foregroundStyle(Color.appPrimaryText)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().strokeBorder(Color.appLine, lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Open Folder (⌘O)")
+
+            Spacer(minLength: 0)
+
+            SidebarRoundButton(symbol: "arrow.uturn.backward", label: "Undo", help: vm.undoMenuTitle, enabled: vm.canUndoFolderAction) {
+                Task { await vm.undoLastFolderAction() }
+            }
+            SidebarRoundButton(symbol: "arrow.uturn.forward", label: "Redo", help: vm.redoMenuTitle, enabled: vm.canRedoFolderAction) {
+                Task { await vm.redoLastFolderAction() }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+}
+
+/// A 30 pt round icon button (sidebar toolbar, browser bar).
+struct SidebarRoundButton: View {
+    let symbol: String
+    let label: String
+    let help: String
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.appIcon(12, weight: .semibold))
+                .foregroundStyle(Color.appSecondaryText)
+                .frame(width: 30, height: 30)
+                .background(Circle().strokeBorder(Color.appLine, lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .help(help)
+        .accessibilityLabel(label)
     }
 }

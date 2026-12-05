@@ -179,15 +179,15 @@ struct LabelCell: View {
 
 // MARK: - Details panel controls
 
-/// Pick / Unflagged / Reject segmented control.
+/// Pick / Reject / Unflag as round buttons; the current flag is filled white.
 struct FlagSegmentedControl: View {
     let flag: FileFlag
     let onSet: (FileFlag) -> Void
 
-    private static let order: [FileFlag] = [.pick, .unflagged, .reject]
+    private static let order: [FileFlag] = [.pick, .reject, .unflagged]
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(Self.order) { option in
                 let isOn = option == flag
                 Button {
@@ -195,23 +195,18 @@ struct FlagSegmentedControl: View {
                 } label: {
                     Image(systemName: option == .unflagged ? "flag.slash" : option.systemImage)
                         .font(.appIcon(12, weight: .semibold))
-                        .foregroundStyle(isOn ? (option == .unflagged ? Color.appPrimaryText : option.tint) : Color.appMuted)
-                        .frame(width: 30, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: AppRadius.sm)
-                                .fill(isOn ? Color.appElevatedSurface : Color.clear)
-                        )
-                        .contentShape(Rectangle())
+                        .foregroundStyle(isOn ? Color.appChosenInk : Color.appSecondaryText)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(isOn ? Color.appChosen : Color.appSurface))
+                        .overlay(Circle().strokeBorder(isOn ? Color.appChosen : Color.appBorder, lineWidth: 1))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("\(option.actionTitle) (\(option.keyHint))")
-                .accessibilityLabel(option.title)
+                .accessibilityLabel(option.actionTitle)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .padding(AppSpacing.xxs)
-        .background(RoundedRectangle(cornerRadius: AppRadius.md).fill(Color.appSurface))
-        .overlay(RoundedRectangle(cornerRadius: AppRadius.md).strokeBorder(Color.appBorder, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Flag")
     }

@@ -554,168 +554,187 @@ struct ContentStatusBarView: View {
     var body: some View {
         @Bindable var vm = vm
 
-        HStack(spacing: 10) {
-            Text(itemCountLabel)
-                .font(.appCaption)
-                .foregroundStyle(Color.appPrimaryText)
+        // Counts on the left, view controls on the right, and, while files are
+        // selected, the rating / flag / label tools centred in the window's
+        // bar (equal flexible sides keep them centred).
+        HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Text(itemCountLabel)
+                    .font(.appCaption)
+                    .foregroundStyle(Color.appPrimaryText)
 
-            Divider().frame(height: 10)
-
-            if stats.promptCount > 0 {
-                statusBadge(icon: "text.quote", value: "\(stats.promptCount)", color: .badgePlibText)
                 Divider().frame(height: 10)
-            }
 
-            if stats.moodCount > 0 {
-                statusBadge(icon: "square.grid.3x3.square", value: "\(stats.moodCount)", color: .badgeMoodText)
-                    .help(stats.moodCount == 1 ? "1 mood board" : "\(stats.moodCount) mood boards")
-                Divider().frame(height: 10)
-            }
-
-            if stats.storyCount > 0 {
-                statusBadge(icon: "film.stack", value: "\(stats.storyCount)", color: .badgeStoryText)
-                    .help(stats.storyCount == 1 ? "1 story project" : "\(stats.storyCount) story projects")
-                Divider().frame(height: 10)
-            }
-
-            if stats.imageCount > 0 {
-                statusBadge(icon: "photo", value: "\(stats.imageCount)", color: .badgeImageText)
-                Divider().frame(height: 10)
-            }
-
-            if stats.videoCount > 0 {
-                statusBadge(icon: "film", value: "\(stats.videoCount)", color: .badgeVideoText)
-                Divider().frame(height: 10)
-            }
-
-            if stats.audioCount > 0 {
-                statusBadge(icon: "waveform", value: "\(stats.audioCount)", color: .badgeAudioText)
-                Divider().frame(height: 10)
-            }
-
-            if stats.folderCount > 0 {
-                statusBadge(icon: "folder", value: "\(stats.folderCount)", color: .appAccent)
-                Divider().frame(height: 10)
-            }
-
-            Text(hiddenCountLabel)
-                .font(.appCaption)
-                .foregroundStyle(Color.appMuted)
-
-            Spacer(minLength: 0)
-
-            // Visual index progress (click for pause / resume / stop).
-            VisualIndexStatusItem()
-
-            if let colorFilter = vm.filterConfig.colorFilter {
-                ColorFilterChip(filter: colorFilter)
-            }
-
-            // Active tag filter indicator
-            if let tagID = vm.filterByTagID,
-               let tag = vm.allTags.first(where: { $0.id == tagID }) {
-                HStack(spacing: AppSpacing.xs) {
-                    Circle().fill(tag.color).frame(width: 6, height: 6)
-                    Text(tag.name)
-                        .font(.appIcon(9))
-                        .foregroundStyle(Color.appMuted)
-                    Button {
-                        vm.filterByTagID = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.appIcon(9))
-                    }
-                    .buttonStyle(AppIconButtonStyle(width: 16, height: 16, cornerRadius: AppRadius.md, showsRestingChrome: false))
-                    .help("Clear Tag Filter")
-                    .accessibilityLabel("Clear \(tag.name) tag filter")
+                if stats.promptCount > 0 {
+                    statusBadge(icon: "text.quote", value: "\(stats.promptCount)", color: .badgePlibText)
+                    Divider().frame(height: 10)
                 }
-            }
 
-            if vm.searchMode != .filename {
-                Text("Search: \(vm.searchMode.displayName)")
-                    .font(.appIcon(9, weight: .medium))
-                    .foregroundStyle(Color.appAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, AppSpacing.xxs)
-                    .background(Color.appAccent.opacity(0.12))
-                    .cornerRadius(AppRadius.xs)
-            }
-
-            Divider().frame(height: 10)
-
-            Button {
-                vm.thumbnailsOnly.toggle()
-                vm.persistThumbnailsOnly()
-            } label: {
-                Image(systemName: vm.thumbnailsOnly ? "text.below.photo.fill" : "text.below.photo")
-                    .font(.appIcon(11, weight: .medium))
-            }
-            .buttonStyle(
-                AppIconButtonStyle(
-                    width: 26,
-                    height: 22,
-                    cornerRadius: AppRadius.sm,
-                    showsRestingChrome: false,
-                    restingForeground: vm.thumbnailsOnly ? Color.appAccent : Color.appMuted
-                )
-            )
-            .help(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
-            .accessibilityLabel(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
-
-            Button {
-                vm.statisticsOpen = true
-            } label: {
-                Image(systemName: "chart.bar")
-                    .font(.appIcon(11, weight: .medium))
-            }
-            .buttonStyle(AppIconButtonStyle(width: 26, height: 22, cornerRadius: AppRadius.sm, showsRestingChrome: false))
-            .help("Folder Statistics")
-            .accessibilityLabel("Folder Statistics")
-
-            Divider().frame(height: 10)
-
-            // Grid / List (View ▸ as Grid ⌘1, as List ⌘2).
-            HStack(spacing: 2) {
-                ForEach(BrowserViewMode.allCases) { mode in
-                    Button {
-                        vm.viewMode = mode
-                    } label: {
-                        Image(systemName: mode.systemImage)
-                            .font(.appIcon(11, weight: .semibold))
-                            .foregroundStyle(vm.viewMode == mode ? Color.appChosenInk : Color.appSecondaryText)
-                            .frame(width: 28, height: 22)
-                            .background(Capsule().fill(vm.viewMode == mode ? Color.appChosen : Color.clear))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("View as \(mode.title) (⌘\(mode == .grid ? 1 : 2))")
-                    .accessibilityLabel("View as \(mode.title)")
-                    .accessibilityAddTraits(vm.viewMode == mode ? .isSelected : [])
+                if stats.moodCount > 0 {
+                    statusBadge(icon: "square.grid.3x3.square", value: "\(stats.moodCount)", color: .badgeMoodText)
+                        .help(stats.moodCount == 1 ? "1 mood board" : "\(stats.moodCount) mood boards")
+                    Divider().frame(height: 10)
                 }
-            }
 
-            Divider().frame(height: 10)
+                if stats.storyCount > 0 {
+                    statusBadge(icon: "film.stack", value: "\(stats.storyCount)", color: .badgeStoryText)
+                        .help(stats.storyCount == 1 ? "1 story project" : "\(stats.storyCount) story projects")
+                    Divider().frame(height: 10)
+                }
 
-            // Thumbnail Size
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "square.grid.3x3")
-                    .font(.caption)
+                if stats.imageCount > 0 {
+                    statusBadge(icon: "photo", value: "\(stats.imageCount)", color: .badgeImageText)
+                    Divider().frame(height: 10)
+                }
+
+                if stats.videoCount > 0 {
+                    statusBadge(icon: "film", value: "\(stats.videoCount)", color: .badgeVideoText)
+                    Divider().frame(height: 10)
+                }
+
+                if stats.audioCount > 0 {
+                    statusBadge(icon: "waveform", value: "\(stats.audioCount)", color: .badgeAudioText)
+                    Divider().frame(height: 10)
+                }
+
+                if stats.folderCount > 0 {
+                    statusBadge(icon: "folder", value: "\(stats.folderCount)", color: .appAccent)
+                    Divider().frame(height: 10)
+                }
+
+                Text(hiddenCountLabel)
+                    .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
-                Slider(value: $vm.thumbnailSize, in: 1...10, step: 1)
-                    .frame(width: 80)
-                    .onChange(of: vm.thumbnailSize) { _, _ in
-                        vm.persistThumbnailSize()
-                    }
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+
+            if hasCullTargets {
+                CullingTools(count: cullCount)
+                    .fixedSize()
+                    .transition(.opacity)
+            }
+
+            HStack(spacing: 10) {
+                // Visual index progress (click for pause / resume / stop).
+                VisualIndexStatusItem()
+
+                if let colorFilter = vm.filterConfig.colorFilter {
+                    ColorFilterChip(filter: colorFilter)
+                }
+
+                // Active tag filter indicator
+                if let tagID = vm.filterByTagID,
+                   let tag = vm.allTags.first(where: { $0.id == tagID }) {
+                    HStack(spacing: AppSpacing.xs) {
+                        Circle().fill(tag.color).frame(width: 6, height: 6)
+                        Text(tag.name)
+                            .font(.appIcon(9))
+                            .foregroundStyle(Color.appMuted)
+                        Button {
+                            vm.filterByTagID = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.appIcon(9))
+                        }
+                        .buttonStyle(AppIconButtonStyle(width: 16, height: 16, cornerRadius: AppRadius.md, showsRestingChrome: false))
+                        .help("Clear Tag Filter")
+                        .accessibilityLabel("Clear \(tag.name) tag filter")
+                    }
+                }
+
+                if vm.searchMode != .filename {
+                    Text("Search: \(vm.searchMode.displayName)")
+                        .font(.appIcon(9, weight: .medium))
+                        .foregroundStyle(Color.appAccent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, AppSpacing.xxs)
+                        .background(Color.appAccent.opacity(0.12))
+                        .cornerRadius(AppRadius.xs)
+                }
+
+                Divider().frame(height: 10)
+
+                Button {
+                    vm.thumbnailsOnly.toggle()
+                    vm.persistThumbnailsOnly()
+                } label: {
+                    Image(systemName: vm.thumbnailsOnly ? "text.below.photo.fill" : "text.below.photo")
+                        .font(.appIcon(11, weight: .medium))
+                }
+                .buttonStyle(
+                    AppIconButtonStyle(
+                        width: 26,
+                        height: 22,
+                        cornerRadius: AppRadius.sm,
+                        showsRestingChrome: false,
+                        restingForeground: vm.thumbnailsOnly ? Color.appAccent : Color.appMuted
+                    )
+                )
+                .help(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
+                .accessibilityLabel(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
+
+                Button {
+                    vm.statisticsOpen = true
+                } label: {
+                    Image(systemName: "chart.bar")
+                        .font(.appIcon(11, weight: .medium))
+                }
+                .buttonStyle(AppIconButtonStyle(width: 26, height: 22, cornerRadius: AppRadius.sm, showsRestingChrome: false))
+                .help("Folder Statistics")
+                .accessibilityLabel("Folder Statistics")
+
+                Divider().frame(height: 10)
+
+                // Grid / List (View ▸ as Grid ⌘1, as List ⌘2).
+                HStack(spacing: 2) {
+                    ForEach(BrowserViewMode.allCases) { mode in
+                        Button {
+                            vm.viewMode = mode
+                        } label: {
+                            Image(systemName: mode.systemImage)
+                                .font(.appIcon(11, weight: .semibold))
+                                .foregroundStyle(vm.viewMode == mode ? Color.appChosenInk : Color.appSecondaryText)
+                                .frame(width: 28, height: 22)
+                                .background(Capsule().fill(vm.viewMode == mode ? Color.appChosen : Color.clear))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("View as \(mode.title) (⌘\(mode == .grid ? 1 : 2))")
+                        .accessibilityLabel("View as \(mode.title)")
+                        .accessibilityAddTraits(vm.viewMode == mode ? .isSelected : [])
+                    }
+                }
+
+                Divider().frame(height: 10)
+
+                // Thumbnail Size
+                HStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "square.grid.3x3")
+                        .font(.caption)
+                        .foregroundStyle(Color.appMuted)
+                    Slider(value: $vm.thumbnailSize, in: 1...10, step: 1)
+                        .frame(width: 80)
+                        .onChange(of: vm.thumbnailSize) { _, _ in
+                            vm.persistThumbnailSize()
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 20)
         .frame(height: LayoutMetrics.panelHeaderHeight + 6)
         .background(Color.appGround)
+        .animation(.easeOut(duration: 0.15), value: hasCullTargets)
         .onChange(of: statsKey) { _, _ in
             recomputeStats()
         }
         .onAppear { recomputeStats() }
     }
+
+    private var cullCount: Int { vm.cullTargets(for: .rating(0)).count }
+    private var hasCullTargets: Bool { cullCount > 0 }
 
     /// Changes whenever the folder or its contents change — not just the item count,
     /// which can be equal across two different folders.
@@ -886,14 +905,10 @@ private struct ExplorerItemView: View {
         return vm.activePane == .content ? Color.appChosen : Color.appChosen.opacity(0.45)
     }
 
-    /// The design's top-right pill: .plib / .aoe / mood / story, or a video's or
-    /// audio file's length. Plain images carry none.
+    /// The top-right pill: a video's or audio file's length. Other files carry
+    /// none (the card's type icon and extension label name them).
     private var typeBadge: (text: String, icon: String?)? {
         switch badgeKind {
-        case .plib?: return (".PLIB", nil)
-        case .aoe?: return (".AOE", nil)
-        case .mood?: return ("MOOD", nil)
-        case .story?: return ("STORY", nil)
         case .video?: return (mediaDuration.map(V2AudioPlayback.clock) ?? "VIDEO", "play.fill")
         case .audio?: return (mediaDuration.map(V2AudioPlayback.clock) ?? "AUDIO", "waveform")
         default: return nil
@@ -957,22 +972,50 @@ private struct ExplorerItemView: View {
                         renameFieldFocused = renaming
                     }
             } else {
-                Text(item.name)
-                    .font(.appCaption)
-                    .lineLimit(2)
-                    .lineSpacing(2)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(isSelected ? Color.appPrimaryText : Color.appMuted)
-                    .padding(.horizontal, AppSpacing.md)
-                    .padding(.bottom, AppSpacing.xs)
-                    .frame(width: cellWidth, alignment: .top)
-                    .frame(minHeight: 38, alignment: .top)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name)
+                        .font(.appSans(12, .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(Color.appPrimaryText)
+                    Text(kindLabel)
+                        .font(.appSans(11, .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(Color.appMuted)
+                    HStack(spacing: 6) {
+                        if !item.isDirectory {
+                            TileStarRow(rating: vm.rating(for: item.path))
+                        }
+                        Spacer(minLength: 0)
+                        if isSelected {
+                            Image(systemName: "checkmark.circle")
+                                .font(.appIcon(13, weight: .medium))
+                                .foregroundStyle(Color.appPrimaryText)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(height: 16)
+                    .padding(.top, 2)
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 9)
+                .frame(width: cellWidth, alignment: .leading)
             }
         }
     }
 
+    /// The card's second line: the file's extension ("PNG", "PSD"), or Folder.
+    private var kindLabel: String {
+        if item.isDirectory { return "Folder" }
+        let ext = item.url.pathExtension
+        return ext.isEmpty ? "File" : ext.uppercased()
+    }
+
     var body: some View {
-        VStack(spacing: AppSpacing.sm) {
+        // A card: thumbnail and title contained together, the file-type icon
+        // where they meet.
+        VStack(spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
                     thumbnailView
@@ -984,25 +1027,22 @@ private struct ExplorerItemView: View {
                 .background(Color.appSurface)
                 // Rejects stay listed but recede.
                 .opacity(flag == .reject ? 0.38 : 1)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile - 4, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous)
+                    RoundedRectangle(cornerRadius: AppRadius.tile - 4, style: .continuous)
                         .strokeBorder(tileStrokeColor, lineWidth: 2)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: AppRadius.tile + 4, style: .continuous)
-                        .strokeBorder(selectionRingColor, lineWidth: 2)
-                        .padding(-4)
-                        .allowsHitTesting(false)
                 )
                 // Version stacks: stacked edges behind a collapsed stack, a rail on expanded members.
                 .background { StackTileEdges(path: item.path, size: size) }
                 .overlay(alignment: .leading) { StackMemberRail(path: item.path, size: size) }
                 .overlay(alignment: .topLeading) {
-                    // v2: a dot-coloured dot for a pinned favourite, then the rating.
+                    // v2: a dot-coloured dot for a pinned favourite. The rating
+                    // sits under the title, or here when names are hidden.
                     HStack(spacing: 6) {
                         FavoritePinBadge(isPinned: vm.isFavorite(path: item.path))
-                        CompactStarBadge(rating: vm.rating(for: item.path))
+                        if vm.thumbnailsOnly {
+                            CompactStarBadge(rating: vm.rating(for: item.path))
+                        }
                     }
                     .padding(.leading, 10)
                     .padding(.top, 10)
@@ -1018,14 +1058,15 @@ private struct ExplorerItemView: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    CloudFileBadge(item: item, side: badgeSide)
-                        .offset(x: 4, y: -4)
-                        .allowsHitTesting(false)
-                }
-                .overlay(alignment: .bottomLeading) {
-                    EditedTileBadge(item: item, side: badgeSide)
-                        .offset(x: 4, y: -4)
-                        .allowsHitTesting(false)
+                    // File-type icon, then online-only / edited marks.
+                    HStack(spacing: 4) {
+                        TileTypeIcon(item: item, side: min(badgeSide, 22))
+                        CloudFileBadge(item: item, side: badgeSide)
+                        EditedTileBadge(item: item, side: badgeSide)
+                    }
+                    .padding(.leading, 7)
+                    .padding(.bottom, 7)
+                    .allowsHitTesting(false)
                 }
                 .overlay(alignment: .topTrailing) {
                     if let typeBadge {
@@ -1045,13 +1086,22 @@ private struct ExplorerItemView: View {
                 .allowsHitTesting(false)
             }
 
+            .padding(.top, 4)
+
             fileNameLabel
         }
         .frame(width: cellWidth)
+        .padding(.bottom, vm.thumbnailsOnly ? 4 : 0)
         .contentShape(Rectangle())
         .background(
-            RoundedRectangle(cornerRadius: AppRadius.tile)
-                .fill(isDropTarget ? Color.appDot.opacity(0.1) : Color.clear)
+            RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous)
+                .fill(isDropTarget ? Color.appDot.opacity(0.1) : (isSelected ? Color.appElevatedSurface : Color.appSurface))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppRadius.tile + 3, style: .continuous)
+                .strokeBorder(selectionRingColor, lineWidth: 2)
+                .padding(-3)
+                .allowsHitTesting(false)
         )
         .overlay {
             if !isRenaming {
@@ -1536,5 +1586,66 @@ private struct ExplorerItemDropDelegate: DropDelegate {
 
     private func loadURLs(from providers: [NSItemProvider]) async -> [URL] {
         await URLDropLoader.loadURLs(from: providers)
+    }
+}
+
+
+/// Five small stars under a card's title (filled up to the rating).
+private struct TileStarRow: View {
+    let rating: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { star in
+                Image(systemName: star <= rating ? "star.fill" : "star")
+                    .font(.appIcon(9, weight: .semibold))
+                    .foregroundStyle(star <= rating ? Color.appCredit : Color.appMuted.opacity(0.6))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rating == 0 ? "Not rated" : (rating == 1 ? "Rated 1 star" : "Rated \(rating) stars"))
+    }
+}
+
+/// The small file-type icon at a card's thumbnail corner: an app mark for
+/// Photoshop files, otherwise a symbol for the kind of file.
+private struct TileTypeIcon: View {
+    let item: FileEntry
+    let side: CGFloat
+
+    var body: some View {
+        if !item.isDirectory {
+            let ext = item.url.pathExtension.lowercased()
+            ZStack {
+                if ext == "psd" || ext == "psb" {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color(red: 0, green: 0.118, blue: 0.212))
+                    Text("Ps")
+                        .font(.system(size: side * 0.5, weight: .bold))
+                        .foregroundStyle(Color(red: 0.192, green: 0.659, blue: 1))
+                } else {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.black.opacity(0.6))
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    Image(systemName: symbol(for: item.name))
+                        .font(.system(size: side * 0.48, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func symbol(for name: String) -> String {
+        if FileHelpers.isPlibFile(name) { return "doc.text" }
+        if FileHelpers.isAoeFile(name) { return "doc.richtext" }
+        if FileHelpers.isMoodboardFile(name) { return "square.grid.3x3.square" }
+        if FileHelpers.isStoryFile(name) { return "film.stack" }
+        if FileHelpers.isVideoFile(name) { return "film" }
+        if FileHelpers.isAudioFile(name) { return "waveform" }
+        if FileHelpers.isImageFile(name) { return "photo" }
+        return "doc"
     }
 }

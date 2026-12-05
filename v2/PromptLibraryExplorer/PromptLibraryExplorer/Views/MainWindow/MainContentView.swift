@@ -813,14 +813,15 @@ private extension View {
 /// The title bar's items, in a modifier so `body` stays type-checkable.
 private struct V2TitlebarItems: ViewModifier {
     func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItem(placement: .principal) {
-                TitlebarIdentityView()
+        content
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    TitlebarContextTools()
+                }
             }
-            ToolbarItem(placement: .primaryAction) {
-                TitlebarContextTools()
-            }
-        }
+            // The app's icon and name, centred on the whole window whatever
+            // the sidebars do (a toolbar item would centre on a column).
+            .background(WindowCentredTitle())
     }
 }
 

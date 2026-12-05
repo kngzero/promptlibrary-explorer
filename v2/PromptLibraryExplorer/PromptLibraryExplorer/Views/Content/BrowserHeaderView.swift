@@ -44,6 +44,7 @@ struct BrowserHeaderView: View {
                     filtersChip
                     sortChip
                     Spacer(minLength: 0)
+                    folderTools
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     mediaSwitch
@@ -51,6 +52,7 @@ struct BrowserHeaderView: View {
                         filtersChip
                         sortChip
                         Spacer(minLength: 0)
+                        folderTools
                     }
                 }
             }
@@ -293,6 +295,39 @@ struct BrowserHeaderView: View {
         .background(Capsule().fill(Color.appPill))
         .overlay(Capsule().strokeBorder(Color.appLine, lineWidth: 1))
         .help("Search this folder (⌘F)")
+    }
+
+    // MARK: Compare, Refresh, New Folder
+
+    /// Trailing end of the filter row: Compare (while 2–4 images or videos
+    /// are selected), then Refresh and New Folder.
+    private var folderTools: some View {
+        HStack(spacing: 6) {
+            if vm.compareSelectionPaths != nil {
+                Button {
+                    vm.compareImagesCommand()
+                } label: {
+                    Label("Compare", systemImage: "rectangle.split.2x1")
+                        .font(.appSans(12, .semibold))
+                        .foregroundStyle(Color.appChosenInk)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Capsule().fill(Color.appChosen))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Compare the selected images")
+                .transition(.opacity)
+                .padding(.trailing, 4)
+            }
+            SidebarRoundButton(symbol: "arrow.clockwise", label: "Refresh", help: "Refresh (⌘R)") {
+                Task { await vm.refreshFolder() }
+            }
+            SidebarRoundButton(symbol: "folder.badge.plus", label: "New Folder", help: "New Folder (⇧⌘N)", enabled: vm.canCreateFolder) {
+                vm.isShowingNewFolderPrompt = true
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: vm.compareSelectionPaths != nil)
     }
 
     // MARK: Media switch, Filters, Sort

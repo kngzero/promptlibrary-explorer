@@ -516,9 +516,17 @@ struct MetadataPanelView: View {
         vm.showToast("Saved snippet \"\(snippet.title)\"", type: .success)
     }
 
+    /// The hairline between the Rating & Tags card's rows.
+    private var ratingDivider: some View {
+        Rectangle()
+            .fill(Color.appLine)
+            .frame(height: 1)
+            .accessibilityHidden(true)
+    }
+
     /// Rating (and pin), flag, Finder label and tags for the file shown.
     private func ratingAndTagsRows(path: String) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             HStack {
                 Text("Rating")
                     .font(.appCalloutEmphasis)
@@ -554,6 +562,8 @@ struct MetadataPanelView: View {
             // Every row the same height (the flag control is the tallest).
             .frame(minHeight: RatingRowMetrics.height)
 
+            ratingDivider
+
             // Flag & Finder label: side by side when they fit, else the control
             // goes under its label (a narrow details pane used to clip them).
             adaptiveRow("Flag") {
@@ -561,6 +571,8 @@ struct MetadataPanelView: View {
                     applyCull(.flag(flag), to: path)
                 }
             }
+
+            ratingDivider
 
             adaptiveRow("Label") {
                 LabelSwatchRow(label: FinderLabel(labelNumber: vm.labelNumber(for: path))) { label in
@@ -571,6 +583,7 @@ struct MetadataPanelView: View {
             // Tags
             let fileTags = vm.tagsForFile(at: path)
             if !fileTags.isEmpty || !vm.allTags.isEmpty {
+                ratingDivider
                 HStack(spacing: AppSpacing.sm) {
                     Text("Tags")
                         .font(.appCalloutEmphasis)

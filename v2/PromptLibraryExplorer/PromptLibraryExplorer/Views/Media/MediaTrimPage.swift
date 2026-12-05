@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 /// lightbox's Trim…): a full page over the content browser and the details panel, like
 /// the image editor. The player fills the page; below it the in / out handles sit over a
 /// frame strip (or, for audio, the waveform), with real-time scrubbing. The inspector
-/// holds the format and where to save. Video exports as MP4 (H.264 / HEVC; passthrough
+/// holds the range, the format and where to save, then Cancel / Export (the same
+/// layout as the image editor's inspector). Video exports as MP4 (H.264 / HEVC; passthrough
 /// when the codec already matches) or an animated GIF; audio as M4A. The original is
 /// never modified or overwritten. Esc closes, Space plays the range, ← / → step, I / O
 /// set the in and out points.
@@ -36,16 +37,19 @@ struct MediaTrimPageView: View {
                             onScrub: { session.scrub(to: $0) }
                         )
                         .frame(height: info.hasVideo ? 64 : 120)
-                        transportRow
+                        Text("Space plays the range · ← / → step (⇧ for 10) · I / O set the in and out points · Esc closes")
+                            .font(.appCaption)
+                            .foregroundStyle(Color.appMuted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(AppSpacing.xl)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(media.isExporting)
                     Rectangle().fill(Color.appBorder).frame(width: 1)
                     inspector(info: info)
                         .frame(width: 280)
                         .background(Color.appSurface.opacity(0.6))
                 }
-                .disabled(media.isExporting)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -69,33 +73,13 @@ struct MediaTrimPageView: View {
                 Text(session.isAudioOnly ? "Trim Audio" : "Trim Video")
                     .font(.appTitle)
                     .foregroundStyle(Color.appPrimaryText)
-                Text("\(session.name) · The original file is never changed")
+                Text(session.name)
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer(minLength: AppSpacing.lg)
-            if let job = media.exportJob {
-                ProgressView(value: job.progress)
-                    .tint(Color.appAccent)
-                    .frame(width: 160)
-                    .accessibilityLabel("Export Progress")
-                Button("Cancel Export") { media.cancelExport() }
-                    .buttonStyle(AppLabeledButtonStyle(height: 28, horizontalPadding: AppSpacing.lg))
-            } else {
-                // Esc is owned by the key monitor (no key equivalents here).
-                Button("Cancel") { media.closeTrim() }
-                    .buttonStyle(AppLabeledButtonStyle(height: 28, horizontalPadding: AppSpacing.lg))
-                    .help("Close without exporting (Esc)")
-                Button { export() } label: {
-                    Text("Export")
-                        .font(.appCalloutEmphasis)
-                }
-                .buttonStyle(AppPrimaryButtonStyle(verticalPadding: AppSpacing.xs))
-                .disabled(!session.canExport)
-                .help("Export the range as a new file")
-            }
         }
         .padding(.horizontal, AppSpacing.xl)
         .padding(.vertical, AppSpacing.md)
@@ -111,6 +95,7 @@ struct MediaTrimPageView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: AppRadius.md))
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.md))
+                .overlay { TrimPlayOverlay(isPlaying: session.isPlaying) { session.togglePlay() } }
         } else {
             VStack(spacing: AppSpacing.sm) {
                 Image(systemName: "waveform")
@@ -120,101 +105,147 @@ struct MediaTrimPageView: View {
                     .font(.appIcon(28, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Color.appPrimaryText)
+                Button { session.togglePlay() } label: {
+                    Image(systemName: session.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.appIcon(16, weight: .semibold))
+                }
+                .buttonStyle(InspectorRoundButtonStyle(diameter: 44))
+                .help(session.isPlaying ? "Pause (Space)" : "Play the range, looping (Space)")
+                .accessibilityLabel(session.isPlaying ? "Pause" : "Play the range")
+                .padding(.top, AppSpacing.sm)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appCanvasBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: AppRadius.md))
         }
     }
 
-    private var transportRow: some View {
-        HStack(spacing: AppSpacing.md) {
-            Button {
-                session.togglePlay()
-            } label: {
-                Label(session.isPlaying ? "Pause" : "Play Range", systemImage: session.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.appCallout)
+    // MARK: Inspector
+
+    private func inspector(info: MediaFrameExtractor.VideoInfo) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    rangeSection
+                    formatSection(info: info)
+                    destinationSection
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(AppLabeledButtonStyle())
-            .help(session.isPlaying ? "Pause (Space)" : "Play the selected range, looping (Space)")
+            .scrollIndicators(.never)
+            .disabled(media.isExporting)
 
-            Button("Set In") { session.setIn() }
-                .buttonStyle(AppLabeledButtonStyle())
-                .help("Start at the playhead (I)")
-            Button("Set Out") { session.setOut() }
-                .buttonStyle(AppLabeledButtonStyle())
-                .help("End at the playhead (O)")
+            if let job = media.exportJob {
+                VStack(alignment: .leading, spacing: 12) {
+                    Rectangle().fill(Color.appLine).frame(height: 1)
+                    Text("Exporting…")
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.appMuted)
+                    ProgressView(value: job.progress)
+                        .tint(Color.appPrimaryText)
+                        .accessibilityLabel("Export Progress")
+                    Button("Cancel Export") { media.cancelExport() }
+                        .buttonStyle(InspectorChipButtonStyle(height: 36, fullWidth: true))
+                }
+            } else {
+                InspectorFooter(
+                    note: "The original file is never changed.",
+                    cancelHelp: "Close without exporting (Esc)",
+                    onCancel: { media.closeTrim() }
+                ) {
+                    Button("Export") { export() }
+                        .buttonStyle(InspectorChipButtonStyle(filled: true, height: 36, fullWidth: true))
+                        .disabled(!session.canExport)
+                        .help("Export the range as a new file")
+                }
+            }
+        }
+        .padding(18)
+    }
 
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: AppSpacing.xxs) {
-                Text("\(MediaTimeMath.displayTimecode(session.range.start)) – \(MediaTimeMath.displayTimecode(session.range.end))")
-                    .font(.appMono)
-                    .foregroundStyle(Color.appPrimaryText)
-                Text("Length \(MediaTimeMath.displayTimecode(session.range.length))")
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
+    private var rangeSection: some View {
+        InspectorSection("Range", showsRule: false, trailing: {
+            InspectorHeaderValue(text: String(format: "%.1f s", session.range.length))
+        }) {
+            VStack(spacing: AppSpacing.sm) {
+                readout("In", MediaTimeMath.displayTimecode(session.range.start))
+                readout("Out", MediaTimeMath.displayTimecode(session.range.end))
+                readout("Length", MediaTimeMath.displayTimecode(session.range.length))
+            }
+            HStack(spacing: AppSpacing.sm) {
+                Button("Set In") { session.setIn() }
+                    .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
+                    .help("Start at the playhead (I)")
+                Button("Set Out") { session.setOut() }
+                    .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
+                    .help("End at the playhead (O)")
             }
         }
     }
 
-    // MARK: Inspector
+    private func readout(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.appCallout)
+                .foregroundStyle(Color.appMuted)
+            Spacer()
+            Text(value)
+                .font(.appMono)
+                .foregroundStyle(Color.appPrimaryText)
+        }
+        .accessibilityElement(children: .combine)
+    }
 
-    private func inspector(info: MediaFrameExtractor.VideoInfo) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                formatSection(info: info)
-                Divider().background(Color.appBorder)
-                destinationSection
-                Divider().background(Color.appBorder)
-                Text("Space plays the range · ← / → step (⇧ for 10) · I / O set the in and out points · Esc closes")
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(AppSpacing.xl)
+    /// The pill's three kinds; MP4 carries the codec choice below it.
+    private enum FormatKind: String, CaseIterable {
+        case mp4 = "MP4", gif = "GIF", m4a = "M4A"
+    }
+
+    private var formatKind: FormatKind {
+        switch session.options.format {
+        case .h264, .hevc: return .mp4
+        case .gif: return .gif
+        case .m4a: return .m4a
+        }
+    }
+
+    private func select(_ kind: FormatKind) {
+        switch kind {
+        case .mp4: if formatKind != .mp4 { session.options.format = .h264 }
+        case .gif: session.options.format = .gif
+        case .m4a: session.options.format = .m4a
         }
     }
 
     @ViewBuilder
     private func formatSection(info: MediaFrameExtractor.VideoInfo) -> some View {
         @Bindable var session = session
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Format")
-                .font(.appHeadline)
-                .foregroundStyle(Color.appPrimaryText)
+        InspectorSection("Format") {
             if info.hasVideo {
-                Picker("Format", selection: $session.options.format) {
-                    ForEach(MediaClipExportOptions.Format.videoFormats) { format in
-                        Text(format.title).tag(format)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-                .font(.appCallout)
+                InspectorPill(
+                    options: FormatKind.allCases,
+                    selected: formatKind,
+                    onSelect: { select($0) },
+                    title: \.rawValue,
+                    isEnabled: { $0 != .m4a || info.hasAudio },
+                    accessibilityLabel: "Format"
+                )
             }
 
-            if session.options.format == .m4a {
-                Text("\(MediaClipExportOptions.Format.m4a.title), re-encoded at high quality.")
+            switch session.options.format {
+            case .m4a:
+                Text(info.hasVideo
+                     ? "The sound only, as \(MediaClipExportOptions.Format.m4a.title), re-encoded at high quality."
+                     : "\(MediaClipExportOptions.Format.m4a.title), re-encoded at high quality.")
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
-            } else if session.options.format == .gif {
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    HStack {
-                        Text("Frame rate")
-                        Spacer()
-                        Text("\(session.options.gifFPS) fps")
-                            .font(.appMono)
-                            .foregroundStyle(Color.appMuted)
-                    }
-                    .font(.appCallout)
-                    Slider(
-                        value: Binding(get: { Double(session.options.gifFPS) }, set: { session.options.gifFPS = Int($0.rounded()) }),
-                        in: Double(MediaClipExportOptions.gifFPSRange.lowerBound)...Double(MediaClipExportOptions.gifFPSRange.upperBound),
-                        step: 1
-                    )
-                    .tint(Color.appAccent)
-                    .accessibilityLabel("GIF Frame Rate")
-                }
+                    .fixedSize(horizontal: false, vertical: true)
+            case .gif:
+                InspectorSliderRow(
+                    title: "Frame rate",
+                    valueText: "\(session.options.gifFPS) fps",
+                    value: Binding(get: { Double(session.options.gifFPS) }, set: { session.options.gifFPS = Int($0.rounded()) }),
+                    range: Double(MediaClipExportOptions.gifFPSRange.lowerBound)...Double(MediaClipExportOptions.gifFPSRange.upperBound)
+                )
                 Picker("Maximum width", selection: $session.options.gifMaxWidth) {
                     ForEach(MediaClipExportOptions.gifWidths, id: \.self) { width in
                         Text("\(width) px").tag(width)
@@ -227,7 +258,14 @@ struct MediaTrimPageView: View {
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
+            case .h264, .hevc:
+                InspectorPill(
+                    options: [MediaClipExportOptions.Format.h264, .hevc],
+                    selected: session.options.format,
+                    onSelect: { session.options.format = $0 },
+                    title: { $0 == .hevc ? "HEVC" : "H.264" },
+                    accessibilityLabel: "Codec"
+                )
                 Text(movieSummary(info: info))
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
@@ -239,17 +277,14 @@ struct MediaTrimPageView: View {
     @ViewBuilder
     private var destinationSection: some View {
         @Bindable var session = session
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Save To")
-                .font(.appHeadline)
-                .foregroundStyle(Color.appPrimaryText)
+        InspectorSection("Save To") {
             Picker("Save To", selection: $session.saveNextToOriginal) {
                 Text("Next to the original").tag(true)
                 Text("Choose when exporting…").tag(false)
             }
-            .pickerStyle(.radioGroup)
             .labelsHidden()
-            .font(.appCallout)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Save to")
             if session.saveNextToOriginal {
                 Text(media.defaultTrimDestination(for: session.url, format: session.options.format).lastPathComponent)
                     .font(.appCaption)
@@ -265,7 +300,7 @@ struct MediaTrimPageView: View {
         let matches = (format == .h264 && info.codec == kCMVideoCodecType_H264)
             || (format == .hevc && info.codec == kCMVideoCodecType_HEVC)
         let codecNote = matches
-            ? "The source already uses this codec, so the clip is copied without re-encoding when possible (cuts snap near keyframes)."
+            ? "Copied without re-encoding where possible (cuts snap near keyframes)."
             : "The clip is re-encoded to \(format == .hevc ? "HEVC" : "H.264") at the highest quality."
         return codecNote + (info.hasAudio ? " Audio is kept." : "")
     }
@@ -335,7 +370,7 @@ struct MediaTrimTimeline: View {
 
                 // The kept range.
                 RoundedRectangle(cornerRadius: AppRadius.xs)
-                    .strokeBorder(Color.appAccent, lineWidth: 2)
+                    .strokeBorder(Color.white, lineWidth: 2)
                     .frame(width: max(x1 - x0, 2))
                     .offset(x: x0)
 
@@ -344,7 +379,7 @@ struct MediaTrimTimeline: View {
 
                 if range.duration > 0 {
                     Rectangle()
-                        .fill(Color.white)
+                        .fill(Color.appCredit)
                         .frame(width: 2, height: height + 6)
                         .shadow(color: Color.black.opacity(0.5), radius: 1)
                         .offset(x: width * min(max(playhead / range.duration, 0), 1) - 1)
@@ -398,11 +433,12 @@ struct MediaTrimTimeline: View {
     }
 
     private func handle(label: String, value: Double) -> some View {
+        // On-image chrome: white handles in both appearances (the playhead is yellow).
         RoundedRectangle(cornerRadius: AppRadius.xs)
-            .fill(Color.appAccent)
+            .fill(Color.white)
             .frame(width: handleWidth)
             .overlay(
-                Capsule().fill(Color.appOnAccent.opacity(0.8)).frame(width: 2, height: 16)
+                Capsule().fill(Color.black.opacity(0.55)).frame(width: 2, height: 16)
             )
             .accessibilityElement()
             .accessibilityLabel(label)
@@ -412,6 +448,40 @@ struct MediaTrimTimeline: View {
                 let delta = direction == .increment ? step : -step
                 if label == "In Point" { range.setStart(range.start + delta) } else { range.setEnd(range.end + delta) }
             }
+    }
+}
+
+// MARK: - Play overlay
+
+/// The round play button centred on the player: always shown while paused, on hover
+/// while playing. A click anywhere on the picture plays / pauses too.
+private struct TrimPlayOverlay: View {
+    let isPlaying: Bool
+    let toggle: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
+            Button(action: toggle) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(Color.black.opacity(0.6)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .opacity(!isPlaying || isHovering ? 1 : 0)
+            .help(isPlaying ? "Pause (Space)" : "Play the range, looping (Space)")
+            .accessibilityLabel(isPlaying ? "Pause" : "Play the range")
+        }
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.15)) { isHovering = hovering }
+        }
     }
 }
 

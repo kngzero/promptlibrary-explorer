@@ -6,13 +6,13 @@ import SwiftUI
 // MARK: - Transport bar
 
 /// The lightboxes' video controls: one floating capsule in the zoom bar's style
-/// (overlay surface, hairline stroke, 28pt round buttons). An editor's
-/// transport (go to start, play reverse, stop, play, go to end, loop), where
-/// speed is the transport's job: pressing ▶ or ◀ again while it plays doubles
-/// the speed, ⌥-click halves it (slow motion); then the time, a scrubber, the
-/// duration, volume (click to open its slider and mute), Picture in Picture
-/// and full screen. Replaces AVKit's own floating controls, which the
-/// lightbox surface turns off. Keys: J / K / L shuttle, , / . step a frame.
+/// (overlay surface, hairline stroke). A simple player: a white round play /
+/// pause button and loop, then the time, a scrubber, the duration, volume (a
+/// vertical pop-up above its button, so the bar never grows), Picture in
+/// Picture and full screen. Speed has no control in the bar: J / K / L shuttle
+/// it and `VideoSpeedHUD` shows the new speed over the video, then fades.
+/// Replaces AVKit's own floating controls, which the lightbox surface turns
+/// off. Keys: Space play / pause, J / K / L shuttle, , / . step a frame.
 struct VideoTransportBar: View {
     let player: AVPlayer
     /// Drives the PiP button; nil hides it (the Online Library has no PiP).
@@ -26,10 +26,14 @@ struct VideoTransportBar: View {
     @AppStorage("lightbox.video.loops") private var loops = false
     @AppStorage("lightbox.video.volume") private var volume = 1.0
 
-    /// The player's rate: > 0 forward, < 0 reverse, 0 stopped.
-    @State private var rate: Float = 0
     @State private var isVolumeOpen = false
+    /// The pointer is on the bar / on the volume pop-up (it sits outside the bar).
+    @State private var isHoveringBar = false
+    @State private var isHoveringVolume = false
+    @State private var volumeCloseTask: Task<Void, Never>?
 
+    /// The player's last rate (J plays in reverse; looping wraps it at the start).
+    @State private var rate: Float = 0
     @State private var isPlaying = false
     @State private var isMuted = false
     @State private var currentTime: Double = 0
@@ -44,7 +48,12 @@ struct VideoTransportBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            transport
+            playPauseButton
+
+            barButton("repeat", label: loops ? "Stop Looping" : "Loop", help: loops ? "Stop Looping" : "Loop", isActive: loops) {
+                loops.toggle()
+            }
+            .accessibilityValue(loops ? "On" : "Off")
 
             divider
 
@@ -92,26 +101,29 @@ struct VideoTransportBar: View {
                 )
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
+        .padding(.vertical, 8)
         .background(Color.appOverlaySurface, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.appOverlayStroke, lineWidth: 1))
         .shadow(color: Color.appShadowColor, radius: 14, y: 6)
-        // Leaving the bar folds the volume slider away again.
+        // Leaving the bar (and the pop-up) folds the volume away again.
         .onHover { hovering in
-            if !hovering, isVolumeOpen {
-                withAnimation(.easeInOut(duration: 0.16)) { isVolumeOpen = false }
-            }
+            isHoveringBar = hovering
+            scheduleVolumeClose()
         }
         .onAppear {
             startObserving()
             player.volume = Float(volume)
         }
-        .onDisappear { stopObserving() }
+        .onDisappear {
+            stopObserving()
+            volumeCloseTask?.cancel()
+        }
         .onReceive(player.publisher(for: \.rate)) { newRate in
             let previous = rate
             rate = newRate
-            // Reverse stops at the start; looping wraps it round to the end.
+            // Reverse (J) stops at the start; looping wraps it round to the end.
             if loops, newRate == 0, previous < 0, duration > 0, player.currentTime().seconds <= 0.1 {
                 player.seek(to: CMTime(seconds: duration, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in
                     Task { @MainActor in player.rate = previous }
@@ -140,118 +152,97 @@ struct VideoTransportBar: View {
 
     // MARK: Pieces
 
-    /// |◀◀  ◀  ■  ▶  ▶▶|  ⟲, and the shuttle speed while it isn't 1×.
-    private var transport: some View {
-        let forward = rate > 0
-        let reverse = rate < 0
-        let canReverse = player.currentItem?.canPlayReverse ?? false
-        return HStack(spacing: 2) {
-            barButton("backward.end.alt.fill", label: "Go to Start", help: "Go to Start") {
-                player.goToStart()
-            }
-            Button {
-                player.shuttle(forward: false, slower: NSEvent.modifierFlags.contains(.option))
-            } label: {
-                // There is no reverse play symbol: mirror ▶.
-                transportGlyph("play.fill", isActive: reverse, mirrored: true)
-            }
-            .buttonStyle(AppAdaptiveButtonStyle())
-            .disabled(!canReverse)
-            .help(canReverse ? "Play Reverse (J) · again: faster · ⌥-click: slower" : "This clip can't play in reverse")
-            .accessibilityLabel("Play Reverse")
-
-            barButton("stop.fill", label: "Stop", help: "Stop (K)") {
+    /// The white round play / pause button.
+    private var playPauseButton: some View {
+        Button {
+            if isPlaying {
                 player.pause()
+            } else {
+                player.playFromStartIfEnded()
             }
-
-            Button {
-                player.shuttle(forward: true, slower: NSEvent.modifierFlags.contains(.option))
-            } label: {
-                transportGlyph("play.fill", isActive: forward, mirrored: false)
-            }
-            .buttonStyle(AppAdaptiveButtonStyle())
-            .help("Play (L or Space) · again: faster · ⌥-click: slower")
-            .accessibilityLabel("Play")
-
-            barButton("forward.end.alt.fill", label: "Go to End", help: "Go to End") {
-                player.goToEnd()
-            }
-
-            barButton("repeat", label: loops ? "Stop Looping" : "Loop", help: loops ? "Stop Looping" : "Loop", isActive: loops) {
-                loops.toggle()
-            }
-            .accessibilityValue(loops ? "On" : "Off")
-
-            if rate != 0, rate != 1 {
-                Text(Self.speedLabel(rate))
-                    .font(.appCalloutEmphasis.monospacedDigit())
-                    .foregroundStyle(Color.appPrimaryText)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 22)
-                    .background(Capsule().fill(Color.appOverlayActiveFill))
-                    .padding(.leading, 4)
-                    .transition(.opacity)
-                    .accessibilityLabel("Speed \(Self.speedLabel(rate))")
-            }
+        } label: {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.appIcon(14, weight: .bold))
+                .foregroundStyle(Color.black)
+                // ▶ looks off-centre in a circle without a nudge.
+                .offset(x: isPlaying ? 0 : 1)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Color.white))
+                .contentShape(Circle())
         }
-        .animation(.easeInOut(duration: 0.12), value: rate)
+        .buttonStyle(AppAdaptiveButtonStyle())
+        .help(isPlaying ? "Pause (Space or K)" : "Play (Space or L)")
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
     }
 
-    private func transportGlyph(_ symbol: String, isActive: Bool, mirrored: Bool) -> some View {
-        Image(systemName: symbol)
-            .font(.appHeadline)
-            .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-            .foregroundStyle(Color.appPrimaryText)
-            .frame(width: 28, height: 28)
-            .background(Circle().fill(isActive ? Color.appOverlayActiveFill : Color.clear))
-            .contentShape(Circle())
-    }
-
-    /// The speaker opens the volume slider and a mute button beside it.
+    /// The speaker; its level slider and mute open in a vertical pop-up above it.
     private var volumeControl: some View {
         let symbol = isMuted || volume <= 0 ? "speaker.slash.fill"
             : volume < 0.34 ? "speaker.wave.1.fill"
             : volume < 0.67 ? "speaker.wave.2.fill"
             : "speaker.wave.3.fill"
-        return HStack(spacing: 4) {
-            barButton(symbol, label: "Volume", help: isVolumeOpen ? "Hide Volume" : "Volume", isActive: isVolumeOpen) {
-                withAnimation(.easeInOut(duration: 0.16)) { isVolumeOpen.toggle() }
-            }
-            .accessibilityValue(isMuted ? "Muted" : "\(Int((volume * 100).rounded()))%")
-
+        return barButton(symbol, label: "Volume", help: isVolumeOpen ? "Hide Volume" : "Volume", isActive: isVolumeOpen) {
+            volumeCloseTask?.cancel()
+            withAnimation(.easeInOut(duration: 0.16)) { isVolumeOpen.toggle() }
+        }
+        .accessibilityValue(isMuted ? "Muted" : "\(Int((volume * 100).rounded()))%")
+        .overlay(alignment: .bottom) {
             if isVolumeOpen {
-                HStack(spacing: 4) {
-                    Slider(
-                        value: Binding(get: { volume }, set: { setVolume($0) }),
-                        in: 0...1
-                    )
-                    .controlSize(.small)
-                    .tint(Color.appPrimaryText)
-                    .frame(width: 84)
-                    // Muted, the level still shows (what Unmute returns to), dimmed.
-                    .opacity(isMuted ? 0.45 : 1)
-                    .accessibilityLabel("Volume")
-                    .accessibilityValue("\(Int((volume * 100).rounded()))%")
-
-                    barButton(
-                        isMuted ? "speaker.slash.fill" : "speaker.slash",
-                        label: isMuted ? "Unmute" : "Mute",
-                        help: isMuted ? "Unmute" : "Mute",
-                        isActive: isMuted
-                    ) {
-                        player.isMuted.toggle()
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .leading)))
+                volumePopUp
+                    // Its bottom sits just above the bar (button 28 + bar padding + a gap).
+                    .alignmentGuide(VerticalAlignment.bottom) { d in d[.bottom] + 28 + 8 + 10 }
+                    .transition(.opacity.combined(with: .offset(y: 6)))
             }
         }
     }
 
-    /// "2×", "½×" style labels; reverse reads "−2×".
-    static func speedLabel(_ rate: Float) -> String {
-        let magnitude = abs(rate)
-        let text = magnitude == magnitude.rounded() ? String(Int(magnitude)) : String(format: "%g", magnitude)
-        return (rate < 0 ? "−" : "") + text + "×"
+    private var volumePopUp: some View {
+        VStack(spacing: 8) {
+            Slider(
+                value: Binding(get: { volume }, set: { setVolume($0) }),
+                in: 0...1
+            )
+            .controlSize(.small)
+            .tint(Color.appPrimaryText)
+            .frame(width: 100)
+            .rotationEffect(.degrees(-90))
+            .frame(width: 24, height: 100)
+            // Muted, the level still shows (what Unmute returns to), dimmed.
+            .opacity(isMuted ? 0.45 : 1)
+            .accessibilityLabel("Volume")
+            .accessibilityValue("\(Int((volume * 100).rounded()))%")
+
+            barButton(
+                isMuted ? "speaker.slash.fill" : "speaker.slash",
+                label: isMuted ? "Unmute" : "Mute",
+                help: isMuted ? "Unmute" : "Mute",
+                isActive: isMuted
+            ) {
+                player.isMuted.toggle()
+            }
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 7)
+        .frame(width: 42)
+        .background(Color.appOverlaySurface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.appOverlayStroke, lineWidth: 1))
+        .shadow(color: Color.appShadowColor, radius: 10, y: 4)
+        .onHover { hovering in
+            isHoveringVolume = hovering
+            scheduleVolumeClose()
+        }
+    }
+
+    /// Folds the pop-up once the pointer has left both the bar and the pop-up
+    /// (after a moment, so crossing the gap between them doesn't close it).
+    private func scheduleVolumeClose() {
+        volumeCloseTask?.cancel()
+        guard isVolumeOpen, !isHoveringBar, !isHoveringVolume else { return }
+        volumeCloseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, !isHoveringBar, !isHoveringVolume else { return }
+            withAnimation(.easeInOut(duration: 0.16)) { isVolumeOpen = false }
+        }
     }
 
     /// Dragging the level unmutes.
