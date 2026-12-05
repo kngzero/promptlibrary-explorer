@@ -29,7 +29,7 @@ extension View {
             .v2Panel()
             .padding(.leading, leading)
             .padding(.trailing, trailing)
-            .padding(.top, 4)
+            .padding(.top, 8)
             .padding(.bottom, 10)
             .background(Color.appGround.ignoresSafeArea())
     }

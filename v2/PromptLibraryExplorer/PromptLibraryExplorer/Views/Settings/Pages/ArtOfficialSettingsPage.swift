@@ -116,10 +116,13 @@ private struct AccountCard: View {
             }
 
             if let profile = account.profile {
-                HStack(alignment: .top, spacing: 10) {
+                // Two columns split by a rule, no boxes.
+                HStack(alignment: .top, spacing: 20) {
                     PlanTile(profile: profile)
+                    Rectangle().fill(Color.appLine).frame(width: 1)
                     CreditsTile(profile: profile)
                 }
+                .padding(.top, 4)
                 .fixedSize(horizontal: false, vertical: true)
             } else if account.isWorking {
                 ProgressView().controlSize(.small)
@@ -189,10 +192,7 @@ struct PlanTile: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: AppRadius.tile).fill(profile.plan.color.opacity(0.10)))
         .accessibilityElement(children: .combine)
     }
 
@@ -222,10 +222,7 @@ struct CreditsTile: View {
                 .foregroundStyle(Color.appSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: AppRadius.tile).fill(Color.appBackground))
         .accessibilityElement(children: .combine)
     }
 }
@@ -305,7 +302,7 @@ struct OnlineLibraryDestinationRow: View {
                 .foregroundStyle(Color.appMuted)
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "folder")
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                 Text(library.destination.path(percentEncoded: false))
                     .font(.appMono)
                     .foregroundStyle(Color.appPrimaryText)
@@ -351,7 +348,7 @@ struct OnlineLibraryProgressRow: View {
         HStack(spacing: AppSpacing.md) {
             if progress.total > 0 {
                 ProgressView(value: Double(progress.completed), total: Double(progress.total))
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                     .frame(maxWidth: 220)
                 Text("\(progress.label) \(progress.completed) of \(progress.total)")
             } else {

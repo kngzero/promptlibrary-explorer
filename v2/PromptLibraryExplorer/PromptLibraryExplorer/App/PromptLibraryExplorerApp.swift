@@ -163,6 +163,9 @@ struct PromptLibraryExplorerApp: App {
                 }
         }
         .windowStyle(.titleBar)
+        // The full-height (52 pt) unified title bar, even while the toolbar
+        // has no tools to show.
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
         .commands { mainCommands }
 

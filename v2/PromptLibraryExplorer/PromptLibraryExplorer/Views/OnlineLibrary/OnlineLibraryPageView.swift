@@ -38,7 +38,7 @@ struct OnlineLibraryPageView: View {
         .padding(.leading, 5)
         .padding(.trailing, 10)
         .padding(.bottom, 10)
-        .padding(.top, 4)
+        .padding(.top, 8)
         .background(Color.appGround)
         // A local folder picked in the sidebar goes back to the browser.
         .onChange(of: explorer.selectedFolderPath) { _, _ in library.closePage() }

@@ -124,7 +124,7 @@ struct DataSettingsPage: View {
             if let undo = curation.lastImportUndo {
                 HStack(spacing: AppSpacing.md) {
                     Image(systemName: "arrow.uturn.backward.circle")
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(Color.appPrimaryText)
                         .accessibilityHidden(true)
                     Text("Imported \(undo.sourceName) \(relative(undo.importedAt)).")
                         .font(.appCallout)
@@ -431,9 +431,9 @@ private struct CurationImportSheet: View {
                 )
             }
         }
-        .padding(AppSpacing.md)
-        .background(RoundedRectangle(cornerRadius: AppRadius.lg).fill(Color.appSurface))
-        .overlay(RoundedRectangle(cornerRadius: AppRadius.lg).strokeBorder(Color.appBorder, lineWidth: 1))
+        .padding(.vertical, AppSpacing.md)
+        .overlay(alignment: .top) { Rectangle().fill(Color.appLine).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.appLine).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What the import changes")
     }
@@ -535,7 +535,7 @@ private struct CurationBackupListSheet: View {
             HStack(alignment: .top, spacing: AppSpacing.lg) {
                 Image(systemName: backup.reason == .daily ? "calendar" : "shield.lefthalf.filled")
                     .font(.appIcon(14))
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                     .frame(width: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: AppSpacing.xxs) {

@@ -815,6 +815,14 @@ private struct V2TitlebarItems: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
+                // An invisible item keeps the toolbar (and so the full-height
+                // title bar) in place while there are no tools; the centred
+                // identity is drawn by WindowCentredTitle.
+                ToolbarItem(placement: .principal) {
+                    Color.clear
+                        .frame(width: 1, height: 30)
+                        .accessibilityHidden(true)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     TitlebarContextTools()
                 }

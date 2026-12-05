@@ -23,19 +23,24 @@ struct SettingsPageScaffold<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.top, 22)
-            .padding(.bottom, 18)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color.appBorder)
-                    .frame(height: 1)
-            }
+            .padding(.bottom, 12)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                // Sections draw the rule above themselves (SettingsCard); a
+                // last rule closes the page, as in the main window's inspectors.
+                VStack(alignment: .leading, spacing: 0) {
                     content
+                    Rectangle()
+                        .fill(Color.appLine)
+                        .frame(height: 1)
+                        .accessibilityHidden(true)
                 }
                 .frame(maxWidth: 620, alignment: .leading)
-                .padding(AppSpacing.xxl)
+                // Plain buttons on every page: outlined pills, as in the main window.
+                .buttonStyle(AppLabeledButtonStyle(height: 32))
+                .padding(.horizontal, AppSpacing.xxl)
+                .padding(.top, 6)
+                .padding(.bottom, AppSpacing.xxl)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -43,32 +48,72 @@ struct SettingsPageScaffold<Content: View>: View {
     }
 }
 
-/// The rounded surface every settings block sits on: a v2 card (radius-panel,
-/// `edge` border) headed by an eyebrow.
+/// One settings section, in the main window's inspector style: no box, a
+/// hairline rule above, and (when titled) an uppercase header with a chevron
+/// that folds the section. Folded sections are remembered per title.
 struct SettingsCard<Content: View>: View {
     var title: String?
     var icon: String?
-    var cornerRadius: CGFloat = AppRadius.panel
     @ViewBuilder var content: Content
+    @AppStorage private var isFolded: Bool
+
+    init(title: String? = nil, icon: String? = nil, cornerRadius: CGFloat = 0, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.content = content()
+        _isFolded = AppStorage(wrappedValue: false, "settings.section.folded.\(title ?? "")")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+        VStack(alignment: .leading, spacing: 14) {
             if let title {
-                SettingsEyebrow(title)
+                SettingsSectionHeader(title: title, isExpanded: !isFolded) {
+                    withAnimation(.easeInOut(duration: 0.18)) { isFolded.toggle() }
+                }
             }
 
-            content
+            if title == nil || !isFolded {
+                content
+                    .transition(.opacity)
+            }
         }
-        .padding(AppSpacing.xl)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(Color.appSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .strokeBorder(Color.appBorder, lineWidth: 1)
-        )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.appLine)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Chevron + Oswald uppercase title; the whole row folds the section.
+struct SettingsSectionHeader: View {
+    let title: String
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.down")
+                    .font(.appIcon(10, weight: .bold))
+                    .rotationEffect(.degrees(isExpanded ? 0 : -90))
+                    .frame(width: 12)
+                Text(title)
+                    .font(.appDisplay(13))
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.appPrimaryText)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -87,7 +132,8 @@ struct SettingsEyebrow: View {
     }
 }
 
-/// v2 switch: 44×26 pill, `action` when on, `raise-2` when off, white knob.
+/// v2 switch: 44×26 pill. On is white with a dark knob (selected = white, as
+/// in the main window); off is `raise-2` with a light knob.
 struct AppSwitch: View {
     @Binding var isOn: Bool
     let label: String
@@ -97,10 +143,13 @@ struct AppSwitch: View {
             withAnimation(.easeOut(duration: 0.15)) { isOn.toggle() }
         } label: {
             Capsule()
-                .fill(isOn ? Color.appAction : Color.appRaise2)
+                .fill(isOn ? Color.appChosen : Color.appRaise2)
                 .frame(width: 44, height: 26)
                 .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle().fill(Color.white).frame(width: 20, height: 20).padding(3)
+                    Circle()
+                        .fill(isOn ? Color.appChosenInk : Color.appSecondaryText)
+                        .frame(width: 20, height: 20)
+                        .padding(3)
                 }
         }
         .buttonStyle(.plain)
@@ -186,7 +235,7 @@ struct SettingsChoiceRow<Option: Identifiable & Equatable>: View {
                     HStack(alignment: .top, spacing: AppSpacing.md) {
                         Image(systemName: option == selection ? "largecircle.fill.circle" : "circle")
                             .font(.appBody)
-                            .foregroundStyle(option == selection ? Color.appAccent : Color.appMuted)
+                            .foregroundStyle(option == selection ? Color.appPrimaryText : Color.appMuted)
 
                         VStack(alignment: .leading, spacing: AppSpacing.xxs) {
                             Text(title(option))
@@ -231,7 +280,8 @@ struct SettingsFootnote: View {
 /// primary treatment (including the readable disabled state).
 struct SettingsFilledButton: View {
     let title: String
-    var tint: Color = .appAction
+    /// nil = the primary white button; pass a colour for destructive actions.
+    var tint: Color? = nil
     var isBusy = false
     var isEnabled = true
     let action: () async -> Void
@@ -244,14 +294,15 @@ struct SettingsFilledButton: View {
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(Color.appPrimaryText)
+                        .tint(tint == nil ? Color.appChosenInk : Color.white)
                 }
                 Text(title)
             }
         }
         .buttonStyle(
             AppPrimaryButtonStyle(
-                tint: tint,
+                tint: tint ?? .appChosen,
+                foreground: tint == nil ? .appChosenInk : .white,
                 font: .appTitle,
                 horizontalPadding: AppSpacing.xl,
                 verticalPadding: 11,
@@ -277,14 +328,11 @@ struct SettingsActionCard<Extra: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: AppRadius.lg)
-                        .fill(accent.opacity(0.14))
-                    Image(systemName: icon)
-                        .font(.appLargeTitle)
-                        .foregroundStyle(accent)
-                }
-                .frame(width: 46, height: 46)
+                Image(systemName: icon)
+                    .font(.appIcon(17, weight: .semibold))
+                    .foregroundStyle(isDestructive ? accent : Color.appPrimaryText)
+                    .frame(width: 44, height: 44)
+                    .overlay(Circle().strokeBorder(Color.appLine, lineWidth: 1))
 
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     Text(title)
@@ -305,7 +353,7 @@ struct SettingsActionCard<Extra: View>: View {
             HStack(spacing: AppSpacing.lg) {
                 SettingsFilledButton(
                     title: buttonTitle,
-                    tint: accent,
+                    tint: isDestructive ? accent : nil,
                     isBusy: isBusy,
                     isEnabled: isEnabled,
                     action: action
@@ -318,17 +366,18 @@ struct SettingsActionCard<Extra: View>: View {
                 }
             }
         }
-        .padding(18)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: AppRadius.xxl)
-                .fill(Color.appSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.xxl)
-                .strokeBorder(Color.appBorder, lineWidth: 1)
-        )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.appLine)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+        }
     }
+
+    /// Red-ish accents mark destructive actions; their button keeps the colour.
+    private var isDestructive: Bool { accent == .appError }
 }
 
 extension SettingsActionCard where Extra == EmptyView {

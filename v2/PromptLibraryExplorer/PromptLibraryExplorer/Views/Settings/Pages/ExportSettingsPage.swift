@@ -25,8 +25,9 @@ struct ExportSettingsPage: View {
                     }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: AppRadius.md, style: .continuous).fill(Color.appBackground))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.md, style: .continuous).strokeBorder(Color.appBorder, lineWidth: 1))
+            // A divided list, no box.
+            .overlay(alignment: .top) { Rectangle().fill(Color.appLine).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.appLine).frame(height: 1) }
 
             HStack(spacing: AppSpacing.md) {
                 Button("New Preset") {
@@ -97,7 +98,7 @@ struct ExportSettingsPage: View {
             HStack(spacing: AppSpacing.md) {
                 Image(systemName: preset.isSharingPreset ? "lock.shield" : "square.and.arrow.up")
                     .font(.appCallout)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                     .frame(width: 16)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
@@ -113,7 +114,7 @@ struct ExportSettingsPage: View {
                 if isSelected, isModified {
                     Text("Edited")
                         .font(.appCaptionEmphasis)
-                        .foregroundStyle(Color.appAccent)
+                        .foregroundStyle(Color.appPrimaryText)
                 }
             }
             .padding(.horizontal, AppSpacing.lg)

@@ -13,7 +13,7 @@ struct StorageSettingsPage: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 Label("Cache", systemImage: "internaldrive.fill")
                     .font(.appHeadline)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
 
                 Spacer(minLength: 0)
 

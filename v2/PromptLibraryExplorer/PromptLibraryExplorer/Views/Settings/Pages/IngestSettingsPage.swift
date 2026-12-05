@@ -29,7 +29,7 @@ struct IngestSettingsPage: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 Label("Watched Folders", systemImage: "tray.and.arrow.down")
                     .font(.appHeadline)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                 Spacer(minLength: 0)
                 Button {
                     addSource()
@@ -89,7 +89,7 @@ struct IngestSettingsPage: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 Label("Recent Activity", systemImage: "list.bullet.rectangle")
                     .font(.appHeadline)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                 Spacer(minLength: 0)
                 if controller.isBusy {
                     ProgressView()
@@ -136,7 +136,7 @@ private struct IngestSourceRow: View {
             } label: {
                 Image(systemName: source.isEnabled ? "checkmark.square.fill" : "square")
                     .font(.appBody)
-                    .foregroundStyle(source.isEnabled ? Color.appAccent : Color.appMuted)
+                    .foregroundStyle(source.isEnabled ? Color.appPrimaryText : Color.appMuted)
             }
             .buttonStyle(.plain)
             .help(source.isEnabled ? "Pause watching this folder" : "Watch this folder")
@@ -176,15 +176,9 @@ private struct IngestSourceRow: View {
                 iconButton("minus.circle", help: "Stop watching (no files are changed)", action: onRemove)
             }
         }
-        .padding(AppSpacing.lg)
-        .background(
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .fill(Color.appBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .strokeBorder(Color.appBorder, lineWidth: 1)
-        )
+        .padding(.vertical, AppSpacing.lg)
+        // One row of a divided list, no box.
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.appLine).frame(height: 1) }
     }
 
     private var summary: String {

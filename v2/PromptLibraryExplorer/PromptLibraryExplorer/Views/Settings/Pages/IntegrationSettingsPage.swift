@@ -103,7 +103,7 @@ struct IntegrationSettingsPage: View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             if let progress = spotlight.progress, progress.total > 0 {
                 ProgressView(value: Double(progress.done), total: Double(progress.total))
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                 Text("\(progress.done) of \(progress.total) files")
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
@@ -111,7 +111,7 @@ struct IntegrationSettingsPage: View {
             } else {
                 ProgressView()
                     .progressViewStyle(.linear)
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
             }
         }
         .accessibilityElement(children: .combine)

@@ -17,7 +17,7 @@ struct LibraryIndexSettingsPage: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 Label("Search Index", systemImage: "text.magnifyingglass")
                     .font(.appHeadline)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
 
                 Spacer(minLength: 0)
 
@@ -108,7 +108,7 @@ struct LibraryIndexSettingsPage: View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             if let progress = vm.libraryIndexProgress, progress.total > 0 {
                 ProgressView(value: Double(progress.done), total: Double(progress.total))
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                 Text("\(progress.done) of \(progress.total) files")
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
@@ -116,7 +116,7 @@ struct LibraryIndexSettingsPage: View {
             } else {
                 ProgressView()
                     .progressViewStyle(.linear)
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                 Text("Scanning the library…")
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)
@@ -169,7 +169,7 @@ private struct VisualIndexSettingsSection: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 Label("Visual Index", systemImage: "photo.stack")
                     .font(.appHeadline)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appPrimaryText)
                 Spacer(minLength: 0)
                 Button {
                     Task { await refreshStats() }
@@ -225,7 +225,7 @@ private struct VisualIndexSettingsSection: View {
 
                 if controller.state == .indexing || controller.state == .paused {
                     Button("Stop") { controller.stop() }
-                        .buttonStyle(AppLabeledButtonStyle(height: 38, horizontalPadding: AppSpacing.xl, cornerRadius: AppRadius.lg))
+                        .buttonStyle(AppLabeledButtonStyle(height: 38, horizontalPadding: AppSpacing.xl))
                         .font(.appTitle)
                         .help("Stop visual indexing and turn off automatic indexing")
                         .accessibilityHint("Stops visual indexing and turns off automatic indexing until you turn it back on")
@@ -264,7 +264,7 @@ private struct VisualIndexSettingsSection: View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             if let progress = controller.progress, progress.total > 0 {
                 ProgressView(value: Double(progress.done), total: Double(progress.total))
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                 HStack(spacing: AppSpacing.md) {
                     Text("\(progress.done.formatted()) of \(progress.total.formatted()) files")
                         .monospacedDigit()
@@ -279,7 +279,7 @@ private struct VisualIndexSettingsSection: View {
             } else {
                 ProgressView()
                     .progressViewStyle(.linear)
-                    .tint(Color.appAccent)
+                    .tint(Color.appPrimaryText)
                 Text("Scanning the library…")
                     .font(.appCaption)
                     .foregroundStyle(Color.appMuted)

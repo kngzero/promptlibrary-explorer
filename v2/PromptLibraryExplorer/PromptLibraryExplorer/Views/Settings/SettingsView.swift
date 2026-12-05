@@ -130,22 +130,20 @@ private struct SettingsSidebarRow: View {
             HStack(spacing: AppSpacing.md) {
                 Image(systemName: page.icon)
                     .font(.appCalloutEmphasis)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(isSelected ? Color.appChosenInk : Color.appSecondaryText)
                     .frame(width: 16)
                     .accessibilityHidden(true)
 
                 Text(page.title)
-                    .font(.appIcon(13, weight: .medium))
-                    .foregroundStyle(Color.appPrimaryText)
+                    .font(.appSans(13, .semibold))
+                    .foregroundStyle(isSelected ? Color.appChosenInk : Color.appSecondaryText)
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.md)
-                    .fill(rowFill)
-            )
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            // Selected = a white pill, as in the main window.
+            .background(Capsule().fill(rowFill))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -156,7 +154,7 @@ private struct SettingsSidebarRow: View {
 
     private var rowFill: Color {
         if isSelected {
-            return Color.appSelected
+            return Color.appChosen
         }
         return isHovering ? Color.appHover : Color.clear
     }
