@@ -101,7 +101,7 @@ enum OnlineLibrarySaver {
         let folder = destination.appendingPathComponent(folderName(for: generation, folders: folders), isDirectory: true)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = (storagePath as NSString).pathExtension.lowercased()
-        let url = PromptA1111.uniqueURL(in: folder, baseName: baseName(for: generation, storagePath: storagePath), pathExtension: ext.isEmpty ? "png" : ext, fileManager: fileManager)
+        let url = GeneratedImageFiles.uniqueURL(in: folder, baseName: baseName(for: generation, storagePath: storagePath), pathExtension: ext.isEmpty ? "png" : ext, fileManager: fileManager)
         // copyItem clones on APFS and fails rather than overwrite a file that appeared since the check.
         try fileManager.copyItem(at: source, to: url)
 
@@ -133,7 +133,7 @@ enum OnlineLibrarySaver {
             .appendingPathComponent(referencesFolderName, isDirectory: true)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension.lowercased()
-        let url = PromptA1111.uniqueURL(in: folder, baseName: "\(generationBaseName(for: generation)) ref \(number)", pathExtension: ext, fileManager: fileManager)
+        let url = GeneratedImageFiles.uniqueURL(in: folder, baseName: "\(generationBaseName(for: generation)) ref \(number)", pathExtension: ext, fileManager: fileManager)
         try fileManager.copyItem(at: source, to: url)
         if let date = generation.date {
             try? fileManager.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: url.path)
@@ -190,7 +190,7 @@ enum OnlineLibrarySaver {
     ) throws -> URL {
         let folder = destination.appendingPathComponent(folderName(for: generation, folders: folders), isDirectory: true)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = PromptA1111.uniqueURL(in: folder, baseName: generationBaseName(for: generation), pathExtension: "plib", fileManager: fileManager)
+        let url = GeneratedImageFiles.uniqueURL(in: folder, baseName: generationBaseName(for: generation), pathExtension: "plib", fileManager: fileManager)
         try plibJSON(for: generation, images: images, references: references).write(to: url, options: [.withoutOverwriting])
         if let date = generation.date {
             try? fileManager.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: url.path)

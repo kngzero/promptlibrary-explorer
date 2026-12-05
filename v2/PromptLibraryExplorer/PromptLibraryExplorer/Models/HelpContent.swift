@@ -280,13 +280,13 @@ enum HelpContent {
         HelpFileTypeDescription(
             id: "send-to-generator",
             extensionLabel: "Generators",
-            title: "Re-run in ComfyUI and Send to A1111 / Forge",
-            description: "Send a file's prompt and settings back to a generator running on this Mac or your network. Settings ▸ Generators holds the server addresses (ComfyUI http://127.0.0.1:8188, Automatic1111 / Forge http://127.0.0.1:7860) and Test Connection.",
+            title: "Re-run in ComfyUI and Send to ComfyUI",
+            description: "Send a file's prompt and settings to ComfyUI running on this Mac or your network. Settings ▸ Generators holds the server address (http://127.0.0.1:8188 by default), the prompt workflow and Test Connection.",
             highlights: [
                 "Re-run in ComfyUI queues the file's embedded ComfyUI API graph as-is, or with a new random seed and/or an edited positive prompt (the text of the encoder feeding the sampler's positive input). You get the queued prompt id. A file that only carries the UI workflow can't be queued directly: copy the workflow JSON and queue it in ComfyUI.",
-                "Send to A1111 / Forge posts the prompt, negative prompt, steps, CFG, sampler, seed and size to txt2img (start the server with --api). Images are saved into an \"A1111 Output\" folder beside the source file (or a folder you choose); nothing is ever overwritten. A progress bar follows the server, and Cancel interrupts it.",
-                "Use the file's model asks the server to switch to the file's checkpoint for that request and switch back afterwards.",
-                "The app connects only to the addresses in Settings, only when you press Queue, Generate or Test Connection, and never in the background. Requests time out instead of hanging; errors explain what the server said."
+                "Send to ComfyUI works for any image, .plib or .aoe with a prompt. It queues a text-to-image workflow with the prompt, negative prompt, size, seed and (when the file has them) steps and CFG, waits for ComfyUI to finish and downloads the images into a \"ComfyUI Output\" folder beside the source file (or a folder you choose). Nothing is ever overwritten, and Cancel stops the prompt in ComfyUI.",
+                "The built-in workflow is a basic checkpoint → KSampler → Save Image graph; pick the checkpoint in the sheet (the last one is remembered). Or choose your own workflow in Settings: in ComfyUI use Workflow ▸ Export (API) and pick that file. The prompt goes into the text encoders feeding the sampler's positive and negative inputs, the size into Empty Latent Image, and the seed, steps and CFG into the sampler.",
+                "The app connects only to the address in Settings, only when you press Queue Prompt or Test Connection (or open the Send to ComfyUI sheet, which reads the checkpoint list), and never in the background. Requests time out instead of hanging; errors explain what ComfyUI said."
             ]
         ),
         HelpFileTypeDescription(
@@ -803,7 +803,7 @@ extension HelpContent {
         "video-audio-tools": ["video", "audio", "scrub", "trim", "gif", "frame", "waveform", "clip"],
         "spotlight-automation": ["spotlight", "shortcuts", "siri", "url", "link", "automation"],
         "cloud-files": ["dropbox", "icloud", "google drive", "online only", "download"],
-        "send-to-generator": ["comfyui", "a1111", "forge", "automatic1111", "re-run", "generate"],
+        "send-to-generator": ["comfyui", "send to comfyui", "workflow", "checkpoint", "re-run", "generate"],
         "prompt-lineage-builder": ["lineage", "builder", "weights", "compose", "history"],
         "prompt-statistics": ["statistics", "words", "models", "charts"],
         "send-to": ["mood board", "storyboard", "art official"],

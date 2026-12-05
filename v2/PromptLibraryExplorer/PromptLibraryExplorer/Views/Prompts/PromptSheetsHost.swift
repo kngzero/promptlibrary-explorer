@@ -55,12 +55,12 @@ struct PromptItemMenuItems: View {
             }
             if targets.count == 1 {
                 Button("Open in Prompt Builder") { vm.openPromptBuilder(from: item) }
-                if vm.canSendToGenerator(.comfyUI, item: item) || vm.canSendToGenerator(.a1111, item: item) {
+                if vm.canSendToGenerator(.rerunGraph, item: item) || vm.canSendToGenerator(.sendPrompt, item: item) {
                     Menu("Send to Generator") {
-                        Button("Re-run in ComfyUI…") { vm.sendToGenerator(.comfyUI, item: item) }
-                            .disabled(!vm.canSendToGenerator(.comfyUI, item: item))
-                        Button("Send to A1111 / Forge…") { vm.sendToGenerator(.a1111, item: item) }
-                            .disabled(!vm.canSendToGenerator(.a1111, item: item))
+                        Button("Re-run in ComfyUI…") { vm.sendToGenerator(.rerunGraph, item: item) }
+                            .disabled(!vm.canSendToGenerator(.rerunGraph, item: item))
+                        Button("Send to ComfyUI…") { vm.sendToGenerator(.sendPrompt, item: item) }
+                            .disabled(!vm.canSendToGenerator(.sendPrompt, item: item))
                     }
                 }
             }
@@ -109,7 +109,7 @@ struct PromptWorkflowDetailCard: View {
 
                     if entry.comfyPromptJSON != nil || entry.comfyWorkflowJSON != nil {
                         Button {
-                            vm.sendToGenerator(.comfyUI, item: item)
+                            vm.sendToGenerator(.rerunGraph, item: item)
                         } label: {
                             Label("Re-run in ComfyUI", systemImage: "point.3.connected.trianglepath.dotted").font(.appCaption)
                         }
@@ -117,14 +117,14 @@ struct PromptWorkflowDetailCard: View {
                         .help("Queue this file's ComfyUI graph again, optionally with a new seed or prompt")
                     }
 
-                    if !entry.prompt.isEmpty, vm.canSendToGenerator(.a1111, item: item) {
+                    if !entry.prompt.isEmpty, vm.canSendToGenerator(.sendPrompt, item: item) {
                         Button {
-                            vm.sendToGenerator(.a1111, item: item)
+                            vm.sendToGenerator(.sendPrompt, item: item)
                         } label: {
-                            Label("Send to A1111", systemImage: "paperplane").font(.appCaption)
+                            Label("Send to ComfyUI", systemImage: "paperplane").font(.appCaption)
                         }
                         .buttonStyle(AppLabeledButtonStyle(height: 24, horizontalPadding: AppSpacing.md))
-                        .help("Generate with Automatic1111 / Forge from this prompt and its parameters")
+                        .help("Generate in ComfyUI from this prompt and save the images")
                     }
                 }
             }

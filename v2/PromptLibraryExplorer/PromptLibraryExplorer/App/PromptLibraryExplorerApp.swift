@@ -802,13 +802,13 @@ struct PromptLibraryExplorerApp: App {
 
                     Menu("Send to Generator") {
                         Button("Re-run in ComfyUI…") {
-                            run { explorerVM.sendTargetToGenerator(.comfyUI) }
+                            run { explorerVM.sendTargetToGenerator(.rerunGraph) }
                         }
-                        .disabled(!explorerVM.canSendToGenerator(.comfyUI, item: explorerVM.promptActionTarget))
-                        Button("Send to A1111 / Forge…") {
-                            run { explorerVM.sendTargetToGenerator(.a1111) }
+                        .disabled(!explorerVM.canSendToGenerator(.rerunGraph, item: explorerVM.promptActionTarget))
+                        Button("Send to ComfyUI…") {
+                            run { explorerVM.sendTargetToGenerator(.sendPrompt) }
                         }
-                        .disabled(!explorerVM.canSendToGenerator(.a1111, item: explorerVM.promptActionTarget))
+                        .disabled(!explorerVM.canSendToGenerator(.sendPrompt, item: explorerVM.promptActionTarget))
                         Divider()
                         Button("Generator Settings…") { explorerVM.openGeneratorSettings() }
                     }

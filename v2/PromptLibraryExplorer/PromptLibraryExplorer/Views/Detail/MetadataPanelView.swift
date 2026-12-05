@@ -196,7 +196,7 @@ struct MetadataPanelView: View {
                     }
                 }
 
-                // Prompt Builder, Lineage, Re-run in ComfyUI, Send to A1111 (Views/Prompts).
+                // Prompt Builder, Lineage, Re-run in ComfyUI, Send to ComfyUI (Views/Prompts).
                 PromptWorkflowDetailCard(entry: entry)
 
                 if entry.generationInfo.model != "N/A" {

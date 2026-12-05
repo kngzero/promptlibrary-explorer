@@ -111,7 +111,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .ingest:
             return "Live folder updates, and watched folders whose new files are sorted, renamed and tagged into your library."
         case .generators:
-            return "ComfyUI and Automatic1111 / Forge servers for Re-run in ComfyUI and Send to A1111 / Forge."
+            return "The ComfyUI server and workflow behind Re-run in ComfyUI and Send to ComfyUI."
         case .organize:
             return "Reshape the current folder into dated subfolders, or flatten it back out."
         case .data:

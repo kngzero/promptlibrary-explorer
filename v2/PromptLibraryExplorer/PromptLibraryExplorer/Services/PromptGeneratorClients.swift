@@ -1,8 +1,8 @@
 import Foundation
 
-// MARK: - Send to generator: transport, settings, ComfyUI and A1111/Forge clients
+// MARK: - Send to generator: transport, settings, ComfyUI client
 //
-// Network rules: requests go only to the base URLs the user typed in
+// Network rules: requests go only to the base URL the user typed in
 // Settings ▸ Generators, only when the user runs an action (never
 // automatically), always with a timeout. Every request goes through
 // `PromptHTTPTransport`, so tests use a mock and never touch the network.
@@ -29,23 +29,21 @@ struct URLSessionPromptTransport: PromptHTTPTransport {
     }
 }
 
-enum GeneratorKind: String, CaseIterable, Identifiable, Sendable {
-    case comfyUI
-    case a1111
+/// What a Send to Generator sheet does. Both go to the ComfyUI server in
+/// Settings ▸ Generators.
+enum GeneratorAction: String, CaseIterable, Identifiable, Sendable {
+    /// Re-run in ComfyUI: queue the file's embedded API graph again.
+    case rerunGraph
+    /// Send to ComfyUI: queue a text-to-image workflow with the file's prompt,
+    /// wait for it and save the images.
+    case sendPrompt
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .comfyUI: return "ComfyUI"
-        case .a1111: return "Automatic1111 / Forge"
-        }
-    }
-
-    var defaultBaseURL: String {
-        switch self {
-        case .comfyUI: return "http://127.0.0.1:8188"
-        case .a1111: return "http://127.0.0.1:7860"
+        case .rerunGraph: return "Re-run in ComfyUI"
+        case .sendPrompt: return "Send to ComfyUI"
         }
     }
 }
@@ -57,6 +55,16 @@ enum GeneratorError: LocalizedError, Equatable {
     case badResponse(String)
     case noAPIGraph
     case cancelled
+    /// `/object_info/CheckpointLoaderSimple` listed no checkpoints.
+    case noCheckpoints
+    /// A custom workflow is chosen but no file is stored.
+    case noCustomWorkflow
+    /// The workflow can't be used: not API format, or no node for the prompt (detail says which).
+    case invalidWorkflow(String)
+    /// ComfyUI ran the prompt and reported an error.
+    case execution(String)
+    /// No result within the wait limit.
+    case timedOut(seconds: Int)
 
     var errorDescription: String? {
         switch self {
@@ -65,47 +73,112 @@ enum GeneratorError: LocalizedError, Equatable {
         case let .http(status, message):
             return message.isEmpty ? "The server answered with HTTP \(status)." : "HTTP \(status): \(message)"
         case let .unreachable(detail):
-            return "Couldn't reach the server (\(detail)). Is it running, and is its API enabled?"
+            return "Couldn't reach ComfyUI (\(detail)). Is it running at the address in Settings ▸ Generators?"
         case let .badResponse(detail):
             return "Unexpected response: \(detail)"
         case .noAPIGraph:
             return "This file has only a ComfyUI UI workflow, which can't be queued directly. Load it in ComfyUI (Copy Workflow JSON) and queue it there."
         case .cancelled:
             return "Cancelled."
+        case .noCheckpoints:
+            return "ComfyUI has no checkpoints. Put a model in ComfyUI's models/checkpoints folder, restart ComfyUI and try again."
+        case .noCustomWorkflow:
+            return "No custom workflow is stored. Choose one in Settings ▸ Generators ▸ ComfyUI, or switch to the built-in workflow."
+        case let .invalidWorkflow(detail):
+            return detail
+        case let .execution(message):
+            return "ComfyUI reported an error: \(message)"
+        case let .timedOut(seconds):
+            return "No images after \(seconds / 60) minutes. The prompt may still be running in ComfyUI; check its queue."
         }
     }
 }
 
 // MARK: - Settings
 
-/// Base URLs and A1111 options (Settings ▸ Generators). UserDefaults injectable for tests.
+/// Which graph Send to ComfyUI queues.
+enum ComfyPromptWorkflowChoice: String, CaseIterable, Identifiable, Sendable {
+    case builtIn
+    case custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .builtIn: return "Built-in (basic text to image)"
+        case .custom: return "Custom workflow (API format)…"
+        }
+    }
+}
+
+/// ComfyUI address and Send to ComfyUI options (Settings ▸ Generators).
+/// UserDefaults and the support folder are injectable for tests.
 @MainActor @Observable
 final class GeneratorSettings {
     static let shared = GeneratorSettings()
 
+    static let defaultComfyBaseURL = "http://127.0.0.1:8188"
     static let comfyURLKey = "generators.comfyUI.baseURL"
-    static let a1111URLKey = "generators.a1111.baseURL"
-    static let a1111UseModelKey = "generators.a1111.useFileModel"
+    static let workflowChoiceKey = "generators.comfyUI.promptWorkflow"
+    static let customWorkflowNameKey = "generators.comfyUI.customWorkflowName"
+    static let lastCheckpointKey = "generators.comfyUI.lastCheckpoint"
+    /// The custom workflow is copied here (inside the app's support folder), so
+    /// it keeps working if the original moves.
+    static let customWorkflowFileName = "comfyui-prompt-workflow-api.json"
 
     var comfyBaseURL: String { didSet { defaults.set(comfyBaseURL, forKey: Self.comfyURLKey) } }
-    var a1111BaseURL: String { didSet { defaults.set(a1111BaseURL, forKey: Self.a1111URLKey) } }
-    /// Ask A1111 to switch to the file's checkpoint for the request (restored afterwards).
-    var a1111UseFileModel: Bool { didSet { defaults.set(a1111UseFileModel, forKey: Self.a1111UseModelKey) } }
+    var promptWorkflow: ComfyPromptWorkflowChoice {
+        didSet { defaults.set(promptWorkflow.rawValue, forKey: Self.workflowChoiceKey) }
+    }
+    /// The original file name of the stored custom workflow (nil when none).
+    private(set) var customWorkflowName: String? {
+        didSet { defaults.set(customWorkflowName, forKey: Self.customWorkflowNameKey) }
+    }
+    /// The checkpoint last used by the built-in workflow.
+    var lastCheckpoint: String? { didSet { defaults.set(lastCheckpoint, forKey: Self.lastCheckpointKey) } }
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let supportDirectory: URL?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, supportDirectory: URL? = nil) {
         self.defaults = defaults
-        comfyBaseURL = defaults.string(forKey: Self.comfyURLKey) ?? GeneratorKind.comfyUI.defaultBaseURL
-        a1111BaseURL = defaults.string(forKey: Self.a1111URLKey) ?? GeneratorKind.a1111.defaultBaseURL
-        a1111UseFileModel = defaults.object(forKey: Self.a1111UseModelKey) as? Bool ?? false
+        self.supportDirectory = supportDirectory
+        comfyBaseURL = defaults.string(forKey: Self.comfyURLKey) ?? Self.defaultComfyBaseURL
+        promptWorkflow = defaults.string(forKey: Self.workflowChoiceKey).flatMap(ComfyPromptWorkflowChoice.init(rawValue:)) ?? .builtIn
+        customWorkflowName = defaults.string(forKey: Self.customWorkflowNameKey)
+        lastCheckpoint = defaults.string(forKey: Self.lastCheckpointKey)
     }
 
-    func baseURL(for kind: GeneratorKind) -> String {
-        switch kind {
-        case .comfyUI: return comfyBaseURL
-        case .a1111: return a1111BaseURL
+    private var customWorkflowURL: URL {
+        (supportDirectory ?? CollectionServiceStorage.directoryURL).appendingPathComponent(Self.customWorkflowFileName)
+    }
+
+    /// The stored custom workflow's JSON, when there is one.
+    func customWorkflowJSON() -> String? {
+        guard customWorkflowName != nil, let data = try? Data(contentsOf: customWorkflowURL) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Checks `url` is an API-format graph with a prompt node, copies it into
+    /// the support folder and selects it. Throws a readable error otherwise.
+    func importCustomWorkflow(from url: URL) throws {
+        let data = try Data(contentsOf: url)
+        guard let json = String(data: data, encoding: .utf8) else {
+            throw GeneratorError.badResponse("\(url.lastPathComponent) isn't a text file")
         }
+        try PromptComfyWorkflow.validateCustom(json)
+        let destination = customWorkflowURL
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination, options: .atomic)
+        customWorkflowName = url.lastPathComponent
+        promptWorkflow = .custom
+    }
+
+    /// Deletes the stored custom workflow and goes back to the built-in one.
+    func removeCustomWorkflow() {
+        try? FileManager.default.removeItem(at: customWorkflowURL)
+        customWorkflowName = nil
+        promptWorkflow = .builtIn
     }
 }
 
@@ -222,126 +295,61 @@ struct ComfyUIClient: Sendable {
         }
         return id
     }
+
+    /// `GET /object_info/CheckpointLoaderSimple`; the checkpoint names ComfyUI offers.
+    func checkpoints() async throws -> [String] {
+        let data = try await http.send(try http.request("GET", "/object_info/CheckpointLoaderSimple", timeout: 10))
+        guard let names = PromptComfyWorkflow.checkpointNames(from: data) else {
+            throw GeneratorError.badResponse("/object_info didn't list CheckpointLoaderSimple — is this a ComfyUI server?")
+        }
+        return names
+    }
+
+    /// `GET /history/{id}`: pending until ComfyUI has finished (or failed) the prompt.
+    func history(promptID: String) async throws -> ComfyHistoryState {
+        let path = "/history/" + (promptID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? promptID)
+        let data = try await http.send(try http.request("GET", path, timeout: 10))
+        return PromptComfyWorkflow.historyState(from: data, promptID: promptID)
+    }
+
+    /// `GET /view?filename=&subfolder=&type=`: the bytes of one output image.
+    func image(_ output: ComfyOutputImage) async throws -> Data {
+        var request = try http.request("GET", "/view", query: [
+            URLQueryItem(name: "filename", value: output.filename),
+            URLQueryItem(name: "subfolder", value: output.subfolder),
+            URLQueryItem(name: "type", value: output.type),
+        ], timeout: 60)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        let data = try await http.send(request)
+        guard !data.isEmpty else { throw GeneratorError.badResponse("ComfyUI sent an empty file for \(output.filename)") }
+        return data
+    }
+
+    /// Cancels `promptID`: drops it from the queue if it hasn't started
+    /// (`POST /queue`), then `POST /interrupt` (newer ComfyUI only interrupts
+    /// when that prompt is the one running).
+    func cancel(promptID: String) async {
+        if let body = try? JSONSerialization.data(withJSONObject: ["delete": [promptID]]),
+           let request = try? http.request("POST", "/queue", json: body, timeout: 5)
+        {
+            _ = try? await http.send(request)
+        }
+        if let body = try? JSONSerialization.data(withJSONObject: ["prompt_id": promptID]),
+           let request = try? http.request("POST", "/interrupt", json: body, timeout: 5)
+        {
+            _ = try? await http.send(request)
+        }
+    }
 }
 
-// MARK: - Automatic1111 / Forge
+// MARK: - Saving generated images
 
-struct A1111Txt2ImgRequest: Codable, Equatable, Sendable {
-    var prompt: String
-    var negative_prompt: String
-    var steps: Int
-    var cfg_scale: Double
-    var sampler_name: String?
-    var scheduler: String?
-    var seed: Int64
-    var width: Int
-    var height: Int
-    var batch_size: Int = 1
-    var n_iter: Int = 1
-    var override_settings: [String: String]?
-    var override_settings_restore_afterwards: Bool?
-    var send_images: Bool = true
-    var save_images: Bool = false
-}
+/// Output folder, collision-free names and writing images. Shared by Send to
+/// ComfyUI and the online library saver.
+enum GeneratedImageFiles {
+    static let outputFolderName = "ComfyUI Output"
 
-struct A1111Progress: Equatable, Sendable {
-    /// 0…1.
-    let fraction: Double
-    let etaSeconds: Double?
-    let step: Int?
-    let totalSteps: Int?
-}
-
-enum PromptA1111 {
-    static let outputFolderName = "A1111 Output"
-
-    /// txt2img body from a prompt and generation parameters. Missing values
-    /// fall back to A1111's usual defaults (20 steps, CFG 7, random seed, 512²).
-    static func request(
-        prompt: String,
-        negative: String,
-        parameters: GenerationParameters,
-        randomSeed: Bool = false,
-        useModel: Bool = false
-    ) -> A1111Txt2ImgRequest {
-        let steps = parameters.steps.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }.map { min(max($0, 1), 150) } ?? 20
-        let cfg = parameters.cfg.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.map { min(max($0, 1), 30) } ?? 7
-        let seed: Int64 = randomSeed ? -1 : (parameters.seed.flatMap { Int64($0.trimmingCharacters(in: .whitespaces)) } ?? -1)
-        let (sampler, scheduler) = samplerAndScheduler(parameters.sampler)
-        var model: [String: String]?
-        if useModel, let name = parameters.model?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            model = ["sd_model_checkpoint": name]
-        }
-        return A1111Txt2ImgRequest(
-            prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
-            negative_prompt: negative.trimmingCharacters(in: .whitespacesAndNewlines),
-            steps: steps,
-            cfg_scale: cfg,
-            sampler_name: sampler,
-            scheduler: scheduler,
-            seed: seed,
-            width: dimension(parameters.width),
-            height: dimension(parameters.height),
-            override_settings: model,
-            override_settings_restore_afterwards: model == nil ? nil : true
-        )
-    }
-
-    /// Multiple of 8 within 64…2048 (A1111's own rounding), 512 when unknown.
-    static func dimension(_ value: Int?) -> Int {
-        guard let value, value > 0 else { return 512 }
-        let clamped = min(max(value, 64), 2048)
-        return (clamped / 8) * 8
-    }
-
-    /// ComfyUI sampler / scheduler names → A1111 names; A1111 names pass through.
-    /// "DPM++ 2M Karras" stays one name (older A1111 reads it; newer splits it itself).
-    static func samplerAndScheduler(_ raw: String?) -> (String?, String?) {
-        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return (nil, nil) }
-        let comfy: [String: String] = [
-            "euler": "Euler", "euler_ancestral": "Euler a", "heun": "Heun", "dpm_2": "DPM2", "dpm_2_ancestral": "DPM2 a",
-            "lms": "LMS", "dpm_fast": "DPM fast", "dpm_adaptive": "DPM adaptive", "dpmpp_2s_ancestral": "DPM++ 2S a",
-            "dpmpp_sde": "DPM++ SDE", "dpmpp_2m": "DPM++ 2M", "dpmpp_2m_sde": "DPM++ 2M SDE", "dpmpp_3m_sde": "DPM++ 3M SDE",
-            "ddim": "DDIM", "uni_pc": "UniPC", "lcm": "LCM", "restart": "Restart",
-        ]
-        let key = raw.lowercased()
-        if let mapped = comfy[key] { return (mapped, nil) }
-        // "dpmpp_2m karras" / "dpmpp_2m_karras" style.
-        for scheduler in ["karras", "exponential", "sgm_uniform"] where key.hasSuffix(scheduler) {
-            let base = key.dropLast(scheduler.count).trimmingCharacters(in: CharacterSet(charactersIn: " _"))
-            if let mapped = comfy[base] { return (mapped, scheduler == "karras" ? "Karras" : scheduler == "exponential" ? "Exponential" : "SGM Uniform") }
-        }
-        return (raw, nil)
-    }
-
-    /// Decoded image bytes from a txt2img reply (`images`: base64, optional data-URL prefix).
-    static func decodeImages(from data: Data) throws -> [Data] {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw GeneratorError.badResponse("txt2img didn't return JSON")
-        }
-        guard let images = object["images"] as? [String] else {
-            throw GeneratorError.badResponse("no images in the reply")
-        }
-        return images.compactMap { string in
-            let payload = string.range(of: "base64,").map { String(string[$0.upperBound...]) } ?? string
-            return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
-        }
-    }
-
-    static func progress(from data: Data) -> A1111Progress? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let fraction = (object["progress"] as? NSNumber)?.doubleValue
-        else { return nil }
-        let state = object["state"] as? [String: Any]
-        return A1111Progress(
-            fraction: min(max(fraction, 0), 1),
-            etaSeconds: (object["eta_relative"] as? NSNumber)?.doubleValue,
-            step: (state?["sampling_step"] as? NSNumber)?.intValue,
-            totalSteps: (state?["sampling_steps"] as? NSNumber)?.intValue
-        )
-    }
-
-    /// Default output folder: "A1111 Output" beside the source file.
+    /// Default output folder: "ComfyUI Output" beside the source file.
     static func defaultOutputFolder(forSource source: URL) -> URL {
         source.deletingLastPathComponent().appendingPathComponent(outputFolderName, isDirectory: true)
     }
@@ -370,42 +378,5 @@ enum PromptA1111 {
             saved.append(url)
         }
         return saved
-    }
-}
-
-struct A1111Client: Sendable {
-    let http: GeneratorHTTP
-
-    init(baseURL: String, transport: PromptHTTPTransport = URLSessionPromptTransport()) {
-        http = GeneratorHTTP(baseURL: baseURL, transport: transport)
-    }
-
-    /// `GET /sdapi/v1/options` (needs the server started with --api).
-    func testConnection() async throws -> String {
-        let data = try await http.send(try http.request("GET", "/sdapi/v1/options", timeout: 5))
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw GeneratorError.badResponse("/sdapi/v1/options didn't return JSON — is the API enabled (--api)?")
-        }
-        if let model = object["sd_model_checkpoint"] as? String, !model.isEmpty {
-            return "Connected · model \(model)"
-        }
-        return "Connected"
-    }
-
-    func txt2img(_ body: A1111Txt2ImgRequest) async throws -> [Data] {
-        let json = try JSONEncoder().encode(body)
-        let data = try await http.send(try http.request("POST", "/sdapi/v1/txt2img", json: json, timeout: 600))
-        return try PromptA1111.decodeImages(from: data)
-    }
-
-    func progress() async throws -> A1111Progress? {
-        let data = try await http.send(try http.request(
-            "GET", "/sdapi/v1/progress", query: [URLQueryItem(name: "skip_current_image", value: "true")], timeout: 5
-        ))
-        return PromptA1111.progress(from: data)
-    }
-
-    func interrupt() async throws {
-        _ = try await http.send(try http.request("POST", "/sdapi/v1/interrupt", timeout: 5))
     }
 }

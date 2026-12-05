@@ -68,8 +68,8 @@ enum PromptComfyGraph {
 
     // MARK: Lookup
 
-    private static func classType(_ graph: Graph, _ id: String) -> String { graph[id]?["class_type"] as? String ?? "" }
-    private static func inputs(_ graph: Graph, _ id: String) -> [String: Any] { graph[id]?["inputs"] as? [String: Any] ?? [:] }
+    static func classType(_ graph: Graph, _ id: String) -> String { graph[id]?["class_type"] as? String ?? "" }
+    static func inputs(_ graph: Graph, _ id: String) -> [String: Any] { graph[id]?["inputs"] as? [String: Any] ?? [:] }
 
     static func link(_ value: Any?) -> String? {
         guard let array = value as? [Any], array.count == 2, array[1] is NSNumber else { return nil }
@@ -78,7 +78,7 @@ enum PromptComfyGraph {
         return nil
     }
 
-    private static func sortedIDs(_ graph: Graph) -> [String] {
+    static func sortedIDs(_ graph: Graph) -> [String] {
         graph.keys.sorted { a, b in
             switch (Int(a), Int(b)) {
             case let (x?, y?): return x < y
@@ -122,6 +122,40 @@ enum PromptComfyGraph {
             if !targets.isEmpty { return targets }
         }
         return []
+    }
+
+    /// `samplerIDs` plus any node whose class contains "KSampler" or
+    /// "SamplerCustom" and that takes conditioning (custom sampler nodes).
+    static func allSamplerIDs(in graph: Graph) -> [String] {
+        var samplers = samplerIDs(in: graph)
+        for id in sortedIDs(graph) where !samplers.contains(id) {
+            let cls = classType(graph, id)
+            let i = inputs(graph, id)
+            if cls.contains("KSampler") || cls.contains("SamplerCustom"), i["positive"] != nil || i["guider"] != nil {
+                samplers.append(id)
+            }
+        }
+        return samplers
+    }
+
+    /// Every sampler's text targets for its `positive` or `negative` input
+    /// (through a guider when the sampler takes one), de-duplicated, with no
+    /// fallback: empty when no sampler links to a text encoder.
+    static func conditioningTextTargets(in graph: Graph, input: String) -> [(node: String, key: String)] {
+        var targets: [(node: String, key: String)] = []
+        var seen = Set<String>()
+        for sampler in allSamplerIDs(in: graph) {
+            var source = inputs(graph, sampler)[input]
+            if source == nil, let guider = link(inputs(graph, sampler)["guider"]), graph[guider] != nil {
+                let g = inputs(graph, guider)
+                source = input == "positive" ? (g["positive"] ?? g["conditioning"]) : g[input]
+            }
+            guard source != nil, let encoder = encoderNode(from: source, in: graph) else { continue }
+            for target in textTargets(of: encoder, in: graph) where seen.insert("\(target.node).\(target.key)").inserted {
+                targets.append(target)
+            }
+        }
+        return targets
     }
 
     /// The current positive prompt (first target's text).
@@ -223,7 +257,7 @@ enum PromptComfyGraph {
         return result
     }
 
-    private static func set(_ value: Any, node: String, key: String, in graph: inout Graph) {
+    static func set(_ value: Any, node: String, key: String, in graph: inout Graph) {
         guard var n = graph[node] else { return }
         var i = n["inputs"] as? [String: Any] ?? [:]
         i[key] = value

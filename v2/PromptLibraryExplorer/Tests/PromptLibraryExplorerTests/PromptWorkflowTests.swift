@@ -2,8 +2,9 @@ import XCTest
 @testable import PromptLibraryExplorer
 
 // Prompt workflows: token diff, lineage, builder formatting and weights,
-// ComfyUI graph edits, A1111 request bodies, generator clients (mocked
-// transport — no network), and statistics aggregation.
+// ComfyUI graph edits, Send to ComfyUI workflows (built-in graph, custom
+// graph patching, server replies), generator clients (mocked transport — no
+// network), and statistics aggregation.
 
 // MARK: - Token diff
 
@@ -276,73 +277,232 @@ final class PromptComfyGraphTests: XCTestCase {
     }
 }
 
-// MARK: - A1111
+// MARK: - Send to ComfyUI workflows
 
-final class PromptA1111Tests: TempDirectoryTestCase {
-    func testRequestFromParameters() throws {
-        let params = GenerationParameters(model: "juggernautXL", sampler: "dpmpp_2m_karras", seed: "1234", steps: "35", cfg: "5.5", width: 1023, height: 1216)
-        let body = PromptA1111.request(prompt: " a fox ", negative: "blurry", parameters: params)
-        XCTAssertEqual(body.prompt, "a fox")
-        XCTAssertEqual(body.negative_prompt, "blurry")
-        XCTAssertEqual(body.steps, 35)
-        XCTAssertEqual(body.cfg_scale, 5.5)
-        XCTAssertEqual(body.sampler_name, "DPM++ 2M")
-        XCTAssertEqual(body.scheduler, "Karras")
-        XCTAssertEqual(body.seed, 1234)
-        XCTAssertEqual(body.width, 1016)
-        XCTAssertEqual(body.height, 1216)
-        XCTAssertNil(body.override_settings)
-
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
-        XCTAssertEqual(json["cfg_scale"] as? Double, 5.5)
-        XCTAssertEqual(json["sampler_name"] as? String, "DPM++ 2M")
-        XCTAssertNil(json["override_settings"], "nil options are omitted, not sent as null")
-        XCTAssertEqual(json["send_images"] as? Bool, true)
-        XCTAssertEqual(json["save_images"] as? Bool, false)
+final class PromptComfyWorkflowTests: TempDirectoryTestCase {
+    private func inputs(_ graph: PromptComfyGraph.Graph, _ id: String) -> [String: Any] {
+        graph[id]?["inputs"] as? [String: Any] ?? [:]
     }
 
-    func testDefaultsRandomSeedAndModelOverride() {
-        let empty = PromptA1111.request(prompt: "x", negative: "", parameters: GenerationParameters())
-        XCTAssertEqual([empty.steps, empty.width, empty.height], [20, 512, 512])
-        XCTAssertEqual(empty.cfg_scale, 7)
-        XCTAssertEqual(empty.seed, -1)
-        XCTAssertNil(empty.sampler_name)
+    func testBuiltInGraphShape() throws {
+        let graph = PromptComfyWorkflow.builtInGraph(
+            checkpoint: "sdxl/base.safetensors",
+            inputs: .init(positive: "a fox", negative: "blurry", width: 1023, height: 1216, seed: 42, steps: 30, cfg: 5.5)
+        )
+        let classes = graph.mapValues { $0["class_type"] as? String ?? "" }
+        XCTAssertEqual(Set(classes.values), ["CheckpointLoaderSimple", "CLIPTextEncode", "EmptyLatentImage", "KSampler", "VAEDecode", "SaveImage"])
+        XCTAssertEqual(classes.values.filter { $0 == "CLIPTextEncode" }.count, 2)
+        XCTAssertEqual(inputs(graph, "1")["ckpt_name"] as? String, "sdxl/base.safetensors")
+        let sampler = inputs(graph, "5")
+        XCTAssertEqual((sampler["seed"] as? NSNumber)?.uint64Value, 42)
+        XCTAssertEqual(sampler["steps"] as? Int, 30)
+        XCTAssertEqual(sampler["cfg"] as? Double, 5.5)
+        XCTAssertEqual(PromptComfyGraph.link(sampler["positive"]), "2")
+        XCTAssertEqual(PromptComfyGraph.link(sampler["negative"]), "3")
+        XCTAssertEqual(PromptComfyGraph.link(sampler["latent_image"]), "4")
+        XCTAssertEqual(inputs(graph, "2")["text"] as? String, "a fox")
+        XCTAssertEqual(inputs(graph, "3")["text"] as? String, "blurry")
+        XCTAssertEqual(inputs(graph, "4")["width"] as? Int, 1016, "rounded down to a multiple of 8")
+        XCTAssertEqual(inputs(graph, "4")["height"] as? Int, 1216)
+        XCTAssertEqual(inputs(graph, "7")["filename_prefix"] as? String, "PromptLibrary")
+        XCTAssertEqual(PromptComfyGraph.link(inputs(graph, "7")["images"]), "6")
 
-        let params = GenerationParameters(model: "sd_xl_base_1.0.safetensors", sampler: "Euler a", seed: "5")
-        let body = PromptA1111.request(prompt: "x", negative: "", parameters: params, randomSeed: true, useModel: true)
-        XCTAssertEqual(body.seed, -1)
-        XCTAssertEqual(body.sampler_name, "Euler a")
-        XCTAssertEqual(body.override_settings, ["sd_model_checkpoint": "sd_xl_base_1.0.safetensors"])
-        XCTAssertEqual(body.override_settings_restore_afterwards, true)
+        // Serialises for /prompt and reads back through the app's own parser.
+        let body = try PromptComfyGraph.requestBody(graph: graph, clientID: "c")
+        let prompt = try XCTUnwrap((JSONSerialization.jsonObject(with: body) as? [String: Any])?["prompt"] as? [String: Any])
+        let json = String(data: try JSONSerialization.data(withJSONObject: prompt), encoding: .utf8)!
+        XCTAssertEqual(ComfyUIGraphParser.extract(apiGraphJSON: json)?.prompt.hasPrefix("a fox"), true)
     }
 
-    func testDecodeImagesAndProgress() throws {
-        let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
-        let reply = try JSONSerialization.data(withJSONObject: [
-            "images": [png.base64EncodedString(), "data:image/png;base64," + png.base64EncodedString()], "info": "{}",
-        ])
-        XCTAssertEqual(try PromptA1111.decodeImages(from: reply), [png, png])
-        XCTAssertThrowsError(try PromptA1111.decodeImages(from: Data("{}".utf8)))
+    func testBuiltInGraphDefaults() {
+        let graph = PromptComfyWorkflow.builtInGraph(checkpoint: "m.safetensors", inputs: .init(positive: "x"))
+        XCTAssertEqual(inputs(graph, "4")["width"] as? Int, 1024)
+        XCTAssertEqual(inputs(graph, "4")["height"] as? Int, 1024)
+        XCTAssertEqual(inputs(graph, "5")["steps"] as? Int, 20)
+        XCTAssertEqual(inputs(graph, "5")["cfg"] as? Double, 7)
+        XCTAssertNotNil(inputs(graph, "5")["seed"] as? NSNumber, "a random seed is always sent")
+        XCTAssertEqual(inputs(graph, "3")["text"] as? String, "")
+    }
 
-        let progress = try JSONSerialization.data(withJSONObject: [
-            "progress": 0.4, "eta_relative": 3.5, "state": ["sampling_step": 8, "sampling_steps": 20],
-        ])
-        XCTAssertEqual(PromptA1111.progress(from: progress), A1111Progress(fraction: 0.4, etaSeconds: 3.5, step: 8, totalSteps: 20))
+    /// An SDXL-style API export: positive / negative encoders, a LoRA, an
+    /// Empty Latent Image and a KSampler.
+    static let customGraph = """
+    {
+      "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "juggernautXL.safetensors"}},
+      "10": {"class_type": "LoraLoader", "inputs": {"lora_name": "detail.safetensors", "strength_model": 0.8, "strength_clip": 0.8, "model": ["4", 0], "clip": ["4", 1]}},
+      "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "workflow positive", "clip": ["10", 1]}},
+      "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "workflow negative", "clip": ["10", 1]}},
+      "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 2}},
+      "3": {"class_type": "KSampler", "inputs": {"seed": 111, "steps": 25, "cfg": 6, "sampler_name": "dpmpp_2m", "scheduler": "karras",
+            "denoise": 1, "model": ["10", 0], "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["5", 0]}},
+      "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
+      "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "mine", "images": ["8", 0]}}
+    }
+    """
+
+    func testPatchSetsPromptsSizeSeedStepsAndCFG() throws {
+        let graph = try XCTUnwrap(PromptComfyGraph.parse(Self.customGraph))
+        let result = try PromptComfyWorkflow.patch(graph, with: .init(
+            positive: "a red fox in the snow", negative: "lowres", width: 1024, height: 1023, seed: 987, steps: 40, cfg: 4.5
+        ))
+        XCTAssertEqual(result.positiveLocations, ["6.text"])
+        XCTAssertEqual(result.negativeLocations, ["7.text"])
+        XCTAssertEqual(result.sizeLocations, ["5"])
+        XCTAssertEqual(result.seedLocations, ["3.seed"])
+        XCTAssertEqual(result.stepsLocations, ["3.steps"])
+        XCTAssertEqual(result.cfgLocations, ["3.cfg"])
+        XCTAssertEqual(inputs(result.graph, "6")["text"] as? String, "a red fox in the snow")
+        XCTAssertEqual(inputs(result.graph, "7")["text"] as? String, "lowres")
+        XCTAssertEqual(inputs(result.graph, "5")["width"] as? Int, 1024)
+        XCTAssertEqual(inputs(result.graph, "5")["height"] as? Int, 1016)
+        XCTAssertEqual((inputs(result.graph, "5")["batch_size"] as? NSNumber)?.intValue, 2, "other inputs are kept")
+        XCTAssertEqual((inputs(result.graph, "3")["seed"] as? NSNumber)?.uint64Value, 987)
+        XCTAssertEqual(inputs(result.graph, "3")["steps"] as? Int, 40)
+        XCTAssertEqual(inputs(result.graph, "3")["cfg"] as? Double, 4.5)
+        XCTAssertEqual(inputs(result.graph, "3")["sampler_name"] as? String, "dpmpp_2m")
+        XCTAssertEqual(inputs(result.graph, "9")["filename_prefix"] as? String, "mine")
+    }
+
+    func testPatchLeavesUnknownValuesAndEmptyNegative() throws {
+        let graph = try XCTUnwrap(PromptComfyGraph.parse(Self.customGraph))
+        let result = try PromptComfyWorkflow.patch(graph, with: .init(positive: "only the prompt"))
+        XCTAssertEqual(inputs(result.graph, "6")["text"] as? String, "only the prompt")
+        XCTAssertEqual(inputs(result.graph, "7")["text"] as? String, "workflow negative")
+        XCTAssertTrue(result.negativeLocations.isEmpty && result.sizeLocations.isEmpty && result.seedLocations.isEmpty)
+        XCTAssertEqual((inputs(result.graph, "5")["width"] as? NSNumber)?.intValue, 832)
+        XCTAssertEqual((inputs(result.graph, "3")["seed"] as? NSNumber)?.intValue, 111)
+        XCTAssertEqual((inputs(result.graph, "3")["steps"] as? NSNumber)?.intValue, 25)
+    }
+
+    func testPatchFluxStyleGraph() throws {
+        // SamplerCustomAdvanced: prompt through FluxGuidance → BasicGuider, seed on
+        // RandomNoise, steps on the BasicScheduler linked as sigmas.
+        let graph = try XCTUnwrap(PromptComfyGraph.parse(PromptComfyGraphTests.customAdvancedGraph))
+        let result = try PromptComfyWorkflow.patch(graph, with: .init(positive: "a lighthouse in fog", negative: "ignored", width: 768, height: 1344, seed: 5, steps: 28))
+        XCTAssertEqual(result.positiveLocations, ["6.text"])
+        XCTAssertTrue(result.negativeLocations.isEmpty, "BasicGuider has no negative")
+        XCTAssertEqual(result.seedLocations, ["25.noise_seed"])
+        XCTAssertEqual(result.stepsLocations, ["17.steps"])
+        XCTAssertEqual(result.sizeLocations, ["5"])
+        XCTAssertEqual(inputs(result.graph, "17")["steps"] as? Int, 28)
+    }
+
+    func testPatchNegativeFromPositiveEncoderIsLeftAlone() throws {
+        let json = """
+        {
+          "1": {"class_type": "CLIPTextEncode", "inputs": {"text": "pos", "clip": ["9", 1]}},
+          "2": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["1", 0]}},
+          "3": {"class_type": "KSampler", "inputs": {"seed": 1, "steps": 20, "cfg": 1, "positive": ["1", 0], "negative": ["2", 0], "latent_image": ["4", 0]}},
+          "4": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}}
+        }
+        """
+        let graph = try XCTUnwrap(PromptComfyGraph.parse(json))
+        let result = try PromptComfyWorkflow.patch(graph, with: .init(positive: "new", negative: "neg", width: 512, height: 768))
+        XCTAssertEqual(result.positiveLocations, ["1.text"])
+        XCTAssertTrue(result.negativeLocations.isEmpty)
+        XCTAssertEqual(inputs(result.graph, "1")["text"] as? String, "new")
+        XCTAssertEqual(result.sizeLocations, ["4"], "Empty…Latent… variants get the size too")
+    }
+
+    func testPatchWithoutPositiveTextNodeThrows() throws {
+        let json = """
+        {
+          "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "m.safetensors"}},
+          "2": {"class_type": "EmptyLatentImage", "inputs": {"width": 512, "height": 512, "batch_size": 1}},
+          "3": {"class_type": "SaveImage", "inputs": {"filename_prefix": "x", "images": ["2", 0]}}
+        }
+        """
+        let graph = try XCTUnwrap(PromptComfyGraph.parse(json))
+        XCTAssertThrowsError(try PromptComfyWorkflow.patch(graph, with: .init(positive: "x"))) { error in
+            guard case let .invalidWorkflow(message) = error as? GeneratorError else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.contains("KSampler"))
+            XCTAssertTrue(message.contains("CLIPTextEncode"))
+        }
+        XCTAssertThrowsError(try PromptComfyWorkflow.validateCustom(json))
+        XCTAssertThrowsError(try PromptComfyWorkflow.validateCustom(#"{"nodes": [], "links": []}"#)) { error in
+            guard case let .invalidWorkflow(message) = error as? GeneratorError else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.contains("Export (API)"))
+        }
+        XCTAssertNoThrow(try PromptComfyWorkflow.validateCustom(Self.customGraph))
+    }
+
+    func testCheckpointNames() {
+        let classic = Data(#"{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["a.safetensors", "sd15/b.ckpt"], {"tooltip": "x"}]}}}}"#.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.checkpointNames(from: classic), ["a.safetensors", "sd15/b.ckpt"])
+        let combo = Data(#"{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": ["COMBO", {"options": ["c.safetensors"]}]}}}}"#.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.checkpointNames(from: combo), ["c.safetensors"])
+        let empty = Data(#"{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [[]]}}}}"#.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.checkpointNames(from: empty), [])
+        XCTAssertNil(PromptComfyWorkflow.checkpointNames(from: Data("{}".utf8)))
+    }
+
+    func testHistoryStates() {
+        XCTAssertEqual(PromptComfyWorkflow.historyState(from: Data("{}".utf8), promptID: "p"), .pending)
+        let done = Data("""
+        {"p": {"outputs": {
+            "12": {"images": [{"filename": "preview.png", "subfolder": "", "type": "temp"}]},
+            "9": {"images": [{"filename": "PromptLibrary_00001_.png", "subfolder": "", "type": "output"},
+                             {"filename": "PromptLibrary_00002_.png", "subfolder": "sub", "type": "output"}]}},
+          "status": {"status_str": "success", "completed": true, "messages": []}}}
+        """.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.historyState(from: done, promptID: "p"), .finished([
+            ComfyOutputImage(filename: "PromptLibrary_00001_.png", subfolder: "", type: "output"),
+            ComfyOutputImage(filename: "PromptLibrary_00002_.png", subfolder: "sub", type: "output"),
+        ]))
+        let previewsOnly = Data(#"{"p": {"outputs": {"3": {"images": [{"filename": "t.png", "subfolder": "", "type": "temp"}]}}, "status": {"status_str": "success", "completed": true}}}"#.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.historyState(from: previewsOnly, promptID: "p"), .finished([ComfyOutputImage(filename: "t.png", subfolder: "", type: "temp")]))
+        let failed = Data(#"{"p": {"outputs": {}, "status": {"status_str": "error", "completed": false, "messages": [["execution_error", {"node_type": "CheckpointLoaderSimple", "exception_message": "file not found"}]]}}}"#.utf8)
+        XCTAssertEqual(PromptComfyWorkflow.historyState(from: failed, promptID: "p"), .failed("CheckpointLoaderSimple: file not found"))
+        guard case .failed = PromptComfyWorkflow.historyState(from: Data(#"{"p": {"outputs": {}, "status": {"status_str": "success", "completed": true}}}"#.utf8), promptID: "p") else {
+            return XCTFail("a finished prompt without images is an error")
+        }
     }
 
     func testSaveNeverOverwrites() throws {
         let source = tempDir.appendingPathComponent("fox.png")
         try Data([1]).write(to: source)
-        let folder = PromptA1111.defaultOutputFolder(forSource: source)
-        XCTAssertEqual(folder.lastPathComponent, "A1111 Output")
+        let folder = GeneratedImageFiles.defaultOutputFolder(forSource: source)
+        XCTAssertEqual(folder.lastPathComponent, "ComfyUI Output")
         XCTAssertEqual(folder.deletingLastPathComponent().standardizedFileURL, tempDir.standardizedFileURL)
 
         let png = Data([0x89, 0x50, 0x4E, 0x47])
-        let first = try PromptA1111.save(images: [png], to: folder, baseName: "fox a1111 5")
-        let second = try PromptA1111.save(images: [png, png], to: folder, baseName: "fox a1111 5")
-        XCTAssertEqual(first.map(\.lastPathComponent), ["fox a1111 5.png"])
-        XCTAssertEqual(second.map(\.lastPathComponent), ["fox a1111 5 2.png", "fox a1111 5 3.png"])
-        XCTAssertEqual(GeneratorJobModel.outputBaseName(source: "fox.png", seed: -1), "fox a1111")
+        let first = try GeneratedImageFiles.save(images: [png], to: folder, baseName: "fox comfyui 5")
+        let second = try GeneratedImageFiles.save(images: [png, png], to: folder, baseName: "fox comfyui 5")
+        XCTAssertEqual(first.map(\.lastPathComponent), ["fox comfyui 5.png"])
+        XCTAssertEqual(second.map(\.lastPathComponent), ["fox comfyui 5 2.png", "fox comfyui 5 3.png"])
+        XCTAssertEqual(PromptComfyWorkflow.outputBaseName(source: "fox.png", seed: nil), "fox comfyui")
+        XCTAssertEqual(PromptComfyWorkflow.outputBaseName(source: "fox.png", seed: 5), "fox comfyui 5")
+    }
+
+    @MainActor
+    func testCustomWorkflowImportIsCopiedAndValidated() throws {
+        let suite = "PromptComfyWorkflowTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let support = tempDir.appendingPathComponent("support", isDirectory: true)
+        let settings = GeneratorSettings(defaults: defaults, supportDirectory: support)
+        XCTAssertEqual(settings.promptWorkflow, .builtIn)
+        XCTAssertNil(settings.customWorkflowJSON())
+
+        let bad = tempDir.appendingPathComponent("ui.json")
+        try Data(#"{"nodes": [], "links": []}"#.utf8).write(to: bad)
+        XCTAssertThrowsError(try settings.importCustomWorkflow(from: bad))
+        XCTAssertNil(settings.customWorkflowName)
+
+        let good = tempDir.appendingPathComponent("my workflow_api.json")
+        try Data(Self.customGraph.utf8).write(to: good)
+        try settings.importCustomWorkflow(from: good)
+        try FileManager.default.removeItem(at: good)
+        XCTAssertEqual(settings.promptWorkflow, .custom)
+        XCTAssertEqual(settings.customWorkflowName, "my workflow_api.json")
+        XCTAssertNotNil(settings.customWorkflowJSON().flatMap(PromptComfyGraph.parse), "the copy survives the original")
+
+        let reloaded = GeneratorSettings(defaults: defaults, supportDirectory: support)
+        XCTAssertEqual(reloaded.promptWorkflow, .custom)
+        XCTAssertNotNil(reloaded.customWorkflowJSON())
+        reloaded.removeCustomWorkflow()
+        XCTAssertEqual(reloaded.promptWorkflow, .builtIn)
+        XCTAssertNil(reloaded.customWorkflowJSON())
     }
 }
 
@@ -367,7 +527,7 @@ private final class MockTransport: PromptHTTPTransport, @unchecked Sendable {
 final class PromptGeneratorClientTests: XCTestCase {
     func testEndpointValidation() throws {
         XCTAssertEqual(try GeneratorEndpoint.url(base: "http://127.0.0.1:8188/", path: "/prompt").absoluteString, "http://127.0.0.1:8188/prompt")
-        XCTAssertEqual(try GeneratorEndpoint.url(base: " https://box.local/sd ", path: "sdapi/v1/txt2img").absoluteString, "https://box.local/sd/sdapi/v1/txt2img")
+        XCTAssertEqual(try GeneratorEndpoint.url(base: " https://box.local/comfy ", path: "object_info").absoluteString, "https://box.local/comfy/object_info")
         XCTAssertThrowsError(try GeneratorEndpoint.url(base: "file:///etc", path: "/prompt"))
         XCTAssertThrowsError(try GeneratorEndpoint.url(base: "127.0.0.1:8188", path: "/prompt"))
         XCTAssertThrowsError(try GeneratorEndpoint.url(base: "", path: "/prompt"))
@@ -410,36 +570,41 @@ final class PromptGeneratorClientTests: XCTestCase {
         }
     }
 
-    func testA1111Txt2ImgProgressAndInterrupt() async throws {
+    func testComfyCheckpointsHistoryViewAndCancel() async throws {
         let png = Data([0x89, 0x50, 0x4E, 0x47])
         let transport = MockTransport { request in
             switch request.url?.path {
-            case "/sdapi/v1/txt2img":
-                return (200, try JSONSerialization.data(withJSONObject: ["images": [png.base64EncodedString()]]))
-            case "/sdapi/v1/progress":
-                return (200, Data(#"{"progress": 0.5, "eta_relative": 2}"#.utf8))
-            case "/sdapi/v1/interrupt":
+            case "/object_info/CheckpointLoaderSimple":
+                return (200, Data(#"{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["a.safetensors"]]}}}}"#.utf8))
+            case "/history/abc":
+                return (200, Data(#"{"abc": {"outputs": {"7": {"images": [{"filename": "PromptLibrary_00001_.png", "subfolder": "", "type": "output"}]}}, "status": {"status_str": "success", "completed": true}}}"#.utf8))
+            case "/view":
+                return (200, png)
+            case "/queue", "/interrupt":
                 return (200, Data())
             default:
                 return (404, Data(#"{"detail": "Not Found"}"#.utf8))
             }
         }
-        let client = A1111Client(baseURL: "http://127.0.0.1:7860", transport: transport)
-        let body = PromptA1111.request(prompt: "fox", negative: "", parameters: GenerationParameters(steps: "12"))
-        let images = try await client.txt2img(body)
-        XCTAssertEqual(images, [png])
-        let progress = try await client.progress()
-        XCTAssertEqual(progress?.fraction, 0.5)
-        try await client.interrupt()
+        let client = ComfyUIClient(baseURL: "http://127.0.0.1:8188", transport: transport)
+        let checkpoints = try await client.checkpoints()
+        XCTAssertEqual(checkpoints, ["a.safetensors"])
+        let state = try await client.history(promptID: "abc")
+        guard case let .finished(images) = state, let first = images.first else { return XCTFail("\(state)") }
+        let data = try await client.image(first)
+        XCTAssertEqual(data, png)
+        await client.cancel(promptID: "abc")
 
         let paths = transport.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
-        XCTAssertEqual(paths, ["POST /sdapi/v1/txt2img", "GET /sdapi/v1/progress", "POST /sdapi/v1/interrupt"])
-        XCTAssertEqual(transport.requests[1].url?.query, "skip_current_image=true")
-        let sent = try JSONDecoder().decode(A1111Txt2ImgRequest.self, from: XCTUnwrap(transport.requests[0].httpBody))
-        XCTAssertEqual(sent.steps, 12)
+        XCTAssertEqual(paths, ["GET /object_info/CheckpointLoaderSimple", "GET /history/abc", "GET /view", "POST /queue", "POST /interrupt"])
+        let view = try XCTUnwrap(URLComponents(url: XCTUnwrap(transport.requests[2].url), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(view.queryItems?.first { $0.name == "filename" }?.value, "PromptLibrary_00001_.png")
+        XCTAssertEqual(view.queryItems?.first { $0.name == "type" }?.value, "output")
+        let queueBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.requests[3].httpBody)) as? [String: Any])
+        XCTAssertEqual(queueBody["delete"] as? [String], ["abc"])
 
         do {
-            _ = try await client.testConnection()
+            _ = try await client.history(promptID: "other")
             XCTFail("expected 404")
         } catch let error as GeneratorError {
             XCTAssertEqual(error, .http(status: 404, message: "Not Found"))
@@ -453,9 +618,11 @@ final class PromptGeneratorClientTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = GeneratorSettings(defaults: defaults)
         XCTAssertEqual(settings.comfyBaseURL, "http://127.0.0.1:8188")
-        XCTAssertEqual(settings.a1111BaseURL, "http://127.0.0.1:7860")
-        settings.a1111BaseURL = "http://gpu.local:7861"
-        XCTAssertEqual(GeneratorSettings(defaults: defaults).a1111BaseURL, "http://gpu.local:7861")
+        settings.comfyBaseURL = "http://gpu.local:8189"
+        settings.lastCheckpoint = "sdxl/base.safetensors"
+        let reloaded = GeneratorSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.comfyBaseURL, "http://gpu.local:8189")
+        XCTAssertEqual(reloaded.lastCheckpoint, "sdxl/base.safetensors")
     }
 }
 

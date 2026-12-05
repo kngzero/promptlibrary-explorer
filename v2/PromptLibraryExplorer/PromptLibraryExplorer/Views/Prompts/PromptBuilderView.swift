@@ -72,9 +72,9 @@ struct PromptBuilderView: View {
                 Spacer()
 
                 Menu {
-                    Button("Send to A1111 / Forge…") { send(.a1111) }
+                    Button("Send to ComfyUI…") { send(.sendPrompt) }
                         .disabled(trimmedPrompt.isEmpty)
-                    Button("Re-run in ComfyUI…") { send(.comfyUI) }
+                    Button("Re-run in ComfyUI…") { send(.rerunGraph) }
                         .disabled(draft.comfyGraphJSON == nil)
                 } label: {
                     Label("Send to Generator", systemImage: "paperplane")
@@ -82,8 +82,8 @@ struct PromptBuilderView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help(draft.comfyGraphJSON == nil
-                      ? "Send the prompt and parameters to Automatic1111 / Forge. ComfyUI needs a file with an embedded API graph."
-                      : "Send to Automatic1111 / Forge, or re-run the source file's ComfyUI graph with this prompt.")
+                      ? "Generate in ComfyUI with this prompt and its parameters. Re-run needs a file with an embedded API graph."
+                      : "Generate in ComfyUI with this prompt, or re-run the source file's ComfyUI graph with it.")
 
                 Button {
                     copy(previewFormat)
@@ -392,10 +392,10 @@ struct PromptBuilderView: View {
         vm.showToast("Saved snippet \"\(snippet.title)\"", type: .success)
     }
 
-    private func send(_ kind: GeneratorKind) {
+    private func send(_ action: GeneratorAction) {
         let name = draft.sourcePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Prompt Builder"
         sendRequest = GeneratorSendRequest(
-            kind: kind,
+            action: action,
             sourcePath: draft.sourcePath,
             sourceName: name,
             prompt: draft.prompt,
@@ -403,7 +403,7 @@ struct PromptBuilderView: View {
             parameters: draft.parameters,
             comfyGraphJSON: draft.comfyGraphJSON,
             comfyWorkflowJSON: nil,
-            fallbackOutputFolder: vm.selectedFolderPath?.appendingPathComponent(PromptA1111.outputFolderName, isDirectory: true)
+            fallbackOutputFolder: vm.selectedFolderPath?.appendingPathComponent(GeneratedImageFiles.outputFolderName, isDirectory: true)
         )
     }
 

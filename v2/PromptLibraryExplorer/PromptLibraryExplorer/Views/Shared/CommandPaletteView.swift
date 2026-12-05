@@ -174,11 +174,11 @@ struct CommandPaletteView: View {
         if vm.canShowPromptLineage {
             actions.append(("Show Prompt Lineage", "point.topleft.down.to.point.bottomright.curvepath", { vm.showPromptLineage() }))
         }
-        if vm.promptActionTargets.count == 1, vm.canSendToGenerator(.comfyUI, item: vm.promptActionTarget) {
-            actions.append(("Re-run in ComfyUI…", "point.3.connected.trianglepath.dotted", { vm.sendTargetToGenerator(.comfyUI) }))
+        if vm.promptActionTargets.count == 1, vm.canSendToGenerator(.rerunGraph, item: vm.promptActionTarget) {
+            actions.append(("Re-run in ComfyUI…", "point.3.connected.trianglepath.dotted", { vm.sendTargetToGenerator(.rerunGraph) }))
         }
-        if vm.promptActionTargets.count == 1, vm.canSendToGenerator(.a1111, item: vm.promptActionTarget) {
-            actions.append(("Send to A1111 / Forge…", "paperplane", { vm.sendTargetToGenerator(.a1111) }))
+        if vm.promptActionTargets.count == 1, vm.canSendToGenerator(.sendPrompt, item: vm.promptActionTarget) {
+            actions.append(("Send to ComfyUI…", "paperplane", { vm.sendTargetToGenerator(.sendPrompt) }))
         }
 
         for (name, icon, action) in actions where q.isEmpty || name.lowercased().contains(q) {

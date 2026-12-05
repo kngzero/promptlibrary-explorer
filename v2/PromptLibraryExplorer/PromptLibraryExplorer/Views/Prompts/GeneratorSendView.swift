@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Re-run in ComfyUI / Send to A1111/Forge: options, then progress and the
-/// result. Nothing is sent until the user presses the primary button.
+/// Re-run in ComfyUI / Send to ComfyUI: options, then progress and the
+/// result. Nothing is sent until the user presses Queue Prompt.
 struct GeneratorSendView: View {
     @Environment(ExplorerViewModel.self) private var vm
     @Environment(\.dismiss) private var dismiss
@@ -13,23 +13,29 @@ struct GeneratorSendView: View {
     }
 
     private var request: GeneratorSendRequest { model.request }
+    private var isRerun: Bool { request.action == .rerunGraph }
 
     var body: some View {
         VStack(spacing: 0) {
             FeatureSheetHeader(
-                title: request.kind == .comfyUI ? "Re-run in ComfyUI" : "Send to A1111 / Forge",
+                title: request.action.title,
                 subtitle: "\(request.sourceName) → \(model.serverDescription)",
-                systemImage: request.kind == .comfyUI ? "point.3.connected.trianglepath.dotted" : "paperplane",
+                systemImage: isRerun ? "point.3.connected.trianglepath.dotted" : "paperplane",
                 closeTitle: model.phase == .finished ? "Done" : "Close",
                 onClose: close
             )
 
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    if request.kind == .comfyUI, model.hasOnlyUIWorkflow {
-                        uiWorkflowNotice
+                    if isRerun {
+                        if model.hasOnlyUIWorkflow {
+                            uiWorkflowNotice
+                        } else {
+                            rerunOptions
+                        }
                     } else {
-                        options
+                        sendPromptCard
+                        sendOptions
                     }
                     statusBlock
                 }
@@ -45,89 +51,205 @@ struct GeneratorSendView: View {
                     Button("Cancel") { model.cancel() }
                         .buttonStyle(AppLabeledButtonStyle())
                 }
-                if !(request.kind == .comfyUI && model.hasOnlyUIWorkflow) {
-                    Button(primaryTitle) { model.start() }
+                if !(isRerun && model.hasOnlyUIWorkflow) {
+                    Button(model.phase == .finished ? "Queue Again" : "Queue Prompt") { model.start() }
                         .buttonStyle(AppPrimaryButtonStyle())
                         .disabled(!model.canStart)
                 }
             }
         }
-        .frame(width: 560, height: request.kind == .comfyUI ? 480 : 560)
+        .frame(width: isRerun ? 560 : 600, height: isRerun ? 480 : 700)
         .background(Color.appBackground)
+        .onAppear { model.loadCheckpoints() }
+        .onChange(of: model.settings.promptWorkflow) { _, _ in model.loadCheckpoints() }
+        .onChange(of: model.savedURLs) { _, urls in
+            guard !urls.isEmpty else { return }
+            vm.refreshAfterExport(folders: Set(urls.map { $0.deletingLastPathComponent().standardizedFileURL.path }))
+        }
         .onDisappear { model.tearDown() }
     }
 
-    private var primaryTitle: String {
-        switch (request.kind, model.phase) {
-        case (.comfyUI, .finished): return "Queue Again"
-        case (.comfyUI, _): return "Queue Prompt"
-        case (.a1111, .finished): return "Generate Again"
-        case (.a1111, _): return "Generate"
-        }
-    }
-
-    // MARK: Options
+    // MARK: Re-run options
 
     @ViewBuilder
-    private var options: some View {
+    private var rerunOptions: some View {
         @Bindable var model = model
         PromptSheetCard(title: "Options", systemImage: "slider.horizontal.3") {
             SettingsToggleRow(
                 title: "New random seed",
-                detail: request.kind == .comfyUI
-                    ? "Replaces the sampler's seed (or the RandomNoise / primitive node feeding it)."
-                    : "Sends seed −1 so A1111 picks one. Off: the file's seed \(request.parameters.seed ?? "(none, so random)").",
+                detail: "Replaces the sampler's seed (or the RandomNoise / primitive node feeding it).",
                 isOn: $model.randomizeSeed
             )
             .disabled(model.phase == .running)
 
-            if request.kind == .comfyUI {
-                SettingsToggleRow(
-                    title: "Edit the positive prompt",
-                    detail: model.graphPrompt == nil
-                        ? "No text encoder feeding the sampler's positive input was found in this graph."
-                        : "Replaces the text of the CLIPTextEncode node feeding the sampler's positive input.",
-                    isOn: $model.editPrompt
-                )
-                .disabled(model.phase == .running || model.graphPrompt == nil)
-                if model.editPrompt {
-                    PromptTextEditor(placeholder: "Positive prompt", text: $model.editedPrompt, minHeight: 110)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Prompt").font(.appCaptionEmphasis).foregroundStyle(Color.appMuted)
-                    PromptTextEditor(placeholder: "Prompt", text: $model.editedPrompt, minHeight: 90)
-                }
-                parameterSummary
-                SettingsToggleRow(
-                    title: "Use the file's model",
-                    detail: "Asks the server to switch to \(request.parameters.model ?? "the file's checkpoint") for this image, then switch back. Off: the server's current model.",
-                    isOn: $model.useFileModel
-                )
-                .disabled(model.phase == .running || request.parameters.model == nil)
-                outputFolderRow
+            SettingsToggleRow(
+                title: "Edit the positive prompt",
+                detail: model.graphPrompt == nil
+                    ? "No text encoder feeding the sampler's positive input was found in this graph."
+                    : "Replaces the text of the CLIPTextEncode node feeding the sampler's positive input.",
+                isOn: $model.editPrompt
+            )
+            .disabled(model.phase == .running || model.graphPrompt == nil)
+            if model.editPrompt {
+                PromptTextEditor(placeholder: "Positive prompt", text: $model.editedPrompt, minHeight: 110)
             }
         }
     }
 
-    private var parameterSummary: some View {
-        let body = PromptA1111.request(prompt: model.editedPrompt, negative: request.negative, parameters: request.parameters, randomSeed: model.randomizeSeed)
-        let items = [
-            "\(body.width)×\(body.height)",
-            "\(body.steps) steps",
-            "CFG \(PromptBuilderService.formatWeight(body.cfg_scale))",
-            body.sampler_name.map { "Sampler \($0)" + (body.scheduler.map { " \($0)" } ?? "") },
-            body.seed >= 0 ? "Seed \(body.seed)" : "Random seed",
-            request.negative.isEmpty ? nil : "Negative prompt",
-        ].compactMap { $0 }
-        return PromptFlowLayout {
-            ForEach(items, id: \.self) { PromptChip(text: $0) }
+    // MARK: Send options
+
+    @ViewBuilder
+    private var sendPromptCard: some View {
+        @Bindable var model = model
+        PromptSheetCard(title: "Prompt", systemImage: "text.quote") {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                fieldLabel("Prompt")
+                PromptTextEditor(placeholder: "Prompt", text: $model.editedPrompt, minHeight: 90)
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                fieldLabel("Negative prompt")
+                PromptTextEditor(placeholder: "Negative prompt (optional)", text: $model.editedNegative, minHeight: 50)
+                if !model.usesBuiltInWorkflow {
+                    footnote("Leave empty to keep your workflow's own negative prompt.")
+                }
+            }
         }
+        .disabled(model.phase == .running)
+    }
+
+    @ViewBuilder
+    private var sendOptions: some View {
+        @Bindable var model = model
+        PromptSheetCard(title: "Options", systemImage: "slider.horizontal.3") {
+            workflowRow
+            if model.usesBuiltInWorkflow {
+                checkpointRow
+            }
+
+            HStack(alignment: .top, spacing: AppSpacing.lg) {
+                numberField("Width", value: $model.width)
+                numberField("Height", value: $model.height)
+                if model.steps != nil {
+                    numberField("Steps", value: Binding(
+                        get: { model.steps ?? PromptComfyWorkflow.defaultSteps },
+                        set: { model.steps = min(max($0, 1), 200) }
+                    ))
+                }
+                if model.cfg != nil {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        fieldLabel("CFG")
+                        TextField("CFG", value: Binding(
+                            get: { model.cfg ?? PromptComfyWorkflow.defaultCFG },
+                            set: { model.cfg = min(max($0, 0), 100) }
+                        ), format: .number.precision(.fractionLength(0...2)))
+                            .textFieldStyle(.roundedBorder)
+                            .labelsHidden()
+                            .frame(width: 70)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .disabled(model.phase == .running)
+            footnote(model.usesBuiltInWorkflow
+                ? "Width and height are rounded to a multiple of 8. Steps and CFG come from the file when it has them (otherwise 20 and 7)."
+                : "Width and height go to the workflow's Empty Latent Image node. Steps and CFG are set only when the file has them.")
+
+            SettingsToggleRow(
+                title: "Random seed",
+                detail: model.fileSeed.map { "Off: the file's seed \($0)." }
+                    ?? (model.usesBuiltInWorkflow ? "The file has no seed, so a random one is used either way." : "Off: the workflow's own seed."),
+                isOn: $model.randomizeSeed
+            )
+            .disabled(model.phase == .running)
+
+            outputFolderRow
+        }
+    }
+
+    private var workflowRow: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            fieldLabel("Workflow")
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: model.usesBuiltInWorkflow ? "square.stack.3d.up" : "doc.text")
+                    .foregroundStyle(Color.appMuted)
+                Text(workflowDescription)
+                    .font(.appCallout)
+                    .foregroundStyle(Color.appPrimaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Change…") { vm.openGeneratorSettings() }
+                    .buttonStyle(AppLabeledButtonStyle(height: 24, horizontalPadding: AppSpacing.md))
+                    .disabled(model.phase == .running)
+            }
+            if !model.usesBuiltInWorkflow, model.settings.customWorkflowName == nil {
+                SettingsResultBanner(message: GeneratorError.noCustomWorkflow.errorDescription ?? "", tone: .error)
+            }
+        }
+    }
+
+    private var workflowDescription: String {
+        if model.usesBuiltInWorkflow { return "Built-in (basic text to image)" }
+        return model.settings.customWorkflowName.map { "Custom: \($0)" } ?? "Custom (none chosen)"
+    }
+
+    @ViewBuilder
+    private var checkpointRow: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            fieldLabel("Checkpoint")
+            switch model.checkpointState {
+            case .idle, .loading:
+                HStack(spacing: AppSpacing.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading checkpoints from ComfyUI…")
+                        .font(.appCallout)
+                        .foregroundStyle(Color.appMuted)
+                }
+            case .loaded:
+                Picker("Checkpoint", selection: $model.selectedCheckpoint) {
+                    ForEach(model.checkpoints, id: \.self) { name in
+                        Text(name).tag(Optional(name))
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .disabled(model.phase == .running)
+                if let fileModel = request.parameters.model?.trimmingCharacters(in: .whitespacesAndNewlines), !fileModel.isEmpty {
+                    footnote("The file was made with \(fileModel).")
+                }
+            case let .failed(message):
+                SettingsResultBanner(message: message, tone: .error)
+                Button("Try Again") { model.loadCheckpoints() }
+                    .buttonStyle(AppLabeledButtonStyle(height: 24, horizontalPadding: AppSpacing.md))
+            }
+        }
+    }
+
+    private func numberField(_ title: String, value: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            fieldLabel(title)
+            TextField(title, value: value, format: .number.grouping(.never))
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .frame(width: 70)
+        }
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text).font(.appCaptionEmphasis).foregroundStyle(Color.appMuted)
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.appFootnote)
+            .foregroundStyle(Color.appMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var outputFolderRow: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text("Save to").font(.appCaptionEmphasis).foregroundStyle(Color.appMuted)
+            Text("Save results to").font(.appCaptionEmphasis).foregroundStyle(Color.appMuted)
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "folder")
                     .foregroundStyle(Color.appMuted)
@@ -141,7 +263,7 @@ struct GeneratorSendView: View {
                     .buttonStyle(AppLabeledButtonStyle(height: 24, horizontalPadding: AppSpacing.md))
                     .disabled(model.phase == .running)
             }
-            Text("New files never overwrite existing ones; the folder is created if needed.")
+            Text("Images are downloaded from ComfyUI into this folder. New files never overwrite existing ones; the folder is created if needed.")
                 .font(.appFootnote)
                 .foregroundStyle(Color.appMuted)
         }

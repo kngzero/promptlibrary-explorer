@@ -137,30 +137,32 @@ extension ExplorerViewModel {
 
     // MARK: Send to generator
 
-    func canSendToGenerator(_ kind: GeneratorKind, item: FileEntry?) -> Bool {
+    /// Re-run in ComfyUI: any image (the sheet explains when it has no graph).
+    /// Send to ComfyUI: an image, .plib or .aoe (checked for a prompt when run).
+    func canSendToGenerator(_ action: GeneratorAction, item: FileEntry?) -> Bool {
         guard let item, !item.isDirectory else { return false }
-        switch kind {
-        case .comfyUI: return FileHelpers.isImageFile(item.name)
-        case .a1111: return FileHelpers.isImageFile(item.name) || FileHelpers.isPlibFile(item.name) || FileHelpers.isAoeFile(item.name)
+        switch action {
+        case .rerunGraph: return FileHelpers.isImageFile(item.name)
+        case .sendPrompt: return FileHelpers.isImageFile(item.name) || FileHelpers.isPlibFile(item.name) || FileHelpers.isAoeFile(item.name)
         }
     }
 
-    func sendToGenerator(_ kind: GeneratorKind, item: FileEntry) {
+    func sendToGenerator(_ action: GeneratorAction, item: FileEntry) {
         Task {
             guard let entry = await entryForPromptAction(item) else {
                 showToast("Couldn't read \(item.name)", type: .error)
                 return
             }
-            if kind == .comfyUI, entry.comfyPromptJSON == nil, entry.comfyWorkflowJSON == nil {
+            if action == .rerunGraph, entry.comfyPromptJSON == nil, entry.comfyWorkflowJSON == nil {
                 showToast("\(item.name) has no embedded ComfyUI graph", type: .info)
                 return
             }
-            if kind == .a1111, entry.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if action == .sendPrompt, entry.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 showToast("\(item.name) has no prompt to send", type: .info)
                 return
             }
             promptWorkflows.generatorRequest = GeneratorSendRequest(
-                kind: kind,
+                action: action,
                 sourcePath: item.path,
                 sourceName: item.name,
                 prompt: entry.prompt,
@@ -172,15 +174,15 @@ extension ExplorerViewModel {
         }
     }
 
-    func sendTargetToGenerator(_ kind: GeneratorKind) {
+    func sendTargetToGenerator(_ action: GeneratorAction) {
         guard let item = promptActionTarget, promptActionTargets.count == 1 else {
             showToast("Select one file to send", type: .info)
             return
         }
-        sendToGenerator(kind, item: item)
+        sendToGenerator(action, item: item)
     }
 
-    /// Settings ▸ Generators (base URLs, Test Connection).
+    /// Settings ▸ Generators (ComfyUI address, prompt workflow, Test Connection).
     func openGeneratorSettings() {
         UserDefaults.standard.set(SettingsPage.generators.rawValue, forKey: SettingsView.selectedPageKey)
         openSettings()

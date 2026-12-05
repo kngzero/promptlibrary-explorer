@@ -1,47 +1,33 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Settings ▸ Generators: where Re-run in ComfyUI and Send to A1111/Forge go.
+/// Settings ▸ Generators: the ComfyUI server behind Re-run in ComfyUI and
+/// Send to ComfyUI, and the workflow Send to ComfyUI queues.
 struct GeneratorsSettingsPage: View {
     @Bindable private var settings = GeneratorSettings.shared
 
     var body: some View {
-        GeneratorServerCard(kind: .comfyUI, baseURL: $settings.comfyBaseURL) {
-            Text("Re-run in ComfyUI posts a file's embedded API graph to /prompt, optionally with a new seed or an edited positive prompt. Files with only a UI workflow can't be queued this way.")
-        }
+        ComfyServerCard(baseURL: $settings.comfyBaseURL)
+        ComfyPromptWorkflowCard(settings: settings)
 
-        GeneratorServerCard(kind: .a1111, baseURL: $settings.a1111BaseURL) {
-            Text("Send to A1111 / Forge posts the prompt and parameters to /sdapi/v1/txt2img and saves the images it returns. Start the server with --api.")
-        } extra: {
-            SettingsToggleRow(
-                title: "Use the file's model by default",
-                detail: "Asks the server to switch to the file's checkpoint for each request and switch back afterwards.",
-                isOn: $settings.a1111UseFileModel
-            )
-        }
-
-        SettingsFootnote("The app only connects to these addresses, only when you run a Send or Test action, and never in the background. Use http://127.0.0.1 for a server on this Mac, or the address of a machine on your network.")
+        SettingsFootnote("The app only connects to this address, only when you send, queue or test, and never in the background. Use http://127.0.0.1 for ComfyUI on this Mac, or the address of a machine on your network (start ComfyUI with --listen).")
     }
 }
 
-private struct GeneratorServerCard<Explanation: View, Extra: View>: View {
-    let kind: GeneratorKind
+// MARK: - Server
+
+private struct ComfyServerCard: View {
     @Binding var baseURL: String
-    @ViewBuilder var explanation: Explanation
-    @ViewBuilder var extra: Extra
 
     @State private var isTesting = false
     @State private var result: (message: String, tone: ToastType)?
 
-    init(kind: GeneratorKind, baseURL: Binding<String>, @ViewBuilder explanation: () -> Explanation, @ViewBuilder extra: () -> Extra) {
-        self.kind = kind
-        _baseURL = baseURL
-        self.explanation = explanation()
-        self.extra = extra()
-    }
+    private var defaultURL: String { GeneratorSettings.defaultComfyBaseURL }
 
     var body: some View {
-        SettingsCard(title: kind.title, icon: kind == .comfyUI ? "point.3.connected.trianglepath.dotted" : "paintbrush.pointed") {
-            explanation
+        SettingsCard(title: "ComfyUI", icon: "point.3.connected.trianglepath.dotted") {
+            Text("Re-run in ComfyUI queues a file's embedded API graph again. Send to ComfyUI queues a text-to-image workflow with any file's prompt and saves the images it makes.")
                 .font(.appCallout)
                 .foregroundStyle(Color.appMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -51,26 +37,24 @@ private struct GeneratorServerCard<Explanation: View, Extra: View>: View {
                     .font(.appCaptionEmphasis)
                     .foregroundStyle(Color.appMuted)
                 HStack(spacing: AppSpacing.sm) {
-                    TextField("Base URL", text: $baseURL, prompt: Text(kind.defaultBaseURL))
+                    TextField("Base URL", text: $baseURL, prompt: Text(defaultURL))
                         .textFieldStyle(.roundedBorder)
                         .font(.appMono)
                         .labelsHidden()
                         .onChange(of: baseURL) { _, _ in result = nil }
-                    if baseURL != kind.defaultBaseURL {
+                    if baseURL != defaultURL {
                         Button {
-                            baseURL = kind.defaultBaseURL
+                            baseURL = defaultURL
                         } label: {
                             Image(systemName: "arrow.uturn.backward")
                                 .font(.appCallout)
                         }
                         .buttonStyle(AppIconButtonStyle(width: 24, height: 24, cornerRadius: AppRadius.sm))
-                        .help("Reset to \(kind.defaultBaseURL)")
+                        .help("Reset to \(defaultURL)")
                         .accessibilityLabel("Reset to default address")
                     }
                 }
             }
-
-            extra
 
             HStack(spacing: AppSpacing.md) {
                 SettingsFilledButton(title: "Test Connection", isBusy: isTesting, isEnabled: !baseURL.isEmpty) {
@@ -90,7 +74,7 @@ private struct GeneratorServerCard<Explanation: View, Extra: View>: View {
         isTesting = true
         defer { isTesting = false }
         do {
-            let message = try await PromptWorkflowController.shared.testConnection(kind)
+            let message = try await PromptWorkflowController.shared.testConnection()
             result = (message, .success)
         } catch {
             result = ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription, .error)
@@ -98,8 +82,87 @@ private struct GeneratorServerCard<Explanation: View, Extra: View>: View {
     }
 }
 
-extension GeneratorServerCard where Extra == EmptyView {
-    init(kind: GeneratorKind, baseURL: Binding<String>, @ViewBuilder explanation: () -> Explanation) {
-        self.init(kind: kind, baseURL: baseURL, explanation: explanation, extra: { EmptyView() })
+// MARK: - Prompt workflow
+
+private struct ComfyPromptWorkflowCard: View {
+    @Bindable var settings: GeneratorSettings
+    @State private var importError: String?
+
+    var body: some View {
+        SettingsCard(title: "Prompt Workflow", icon: "paperplane") {
+            SettingsChoiceRow(
+                options: ComfyPromptWorkflowChoice.allCases,
+                title: \.title,
+                explanation: explanation(for:),
+                selection: Binding(
+                    get: { settings.promptWorkflow },
+                    set: { choice in
+                        importError = nil
+                        if choice == .custom, settings.customWorkflowName == nil {
+                            chooseWorkflow()
+                        } else {
+                            settings.promptWorkflow = choice
+                        }
+                    }
+                )
+            )
+
+            if settings.promptWorkflow == .custom || settings.customWorkflowName != nil {
+                HStack(spacing: AppSpacing.sm) {
+                    Image(systemName: "doc.text")
+                        .foregroundStyle(Color.appMuted)
+                    Text(settings.customWorkflowName ?? "No workflow chosen")
+                        .font(.appCallout)
+                        .foregroundStyle(settings.customWorkflowName == nil ? Color.appMuted : Color.appPrimaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button(settings.customWorkflowName == nil ? "Choose File…" : "Replace…", action: chooseWorkflow)
+                        .buttonStyle(AppLabeledButtonStyle(height: 26, horizontalPadding: AppSpacing.md))
+                    if settings.customWorkflowName != nil {
+                        Button("Remove") {
+                            importError = nil
+                            settings.removeCustomWorkflow()
+                        }
+                        .buttonStyle(AppLabeledButtonStyle(height: 26, horizontalPadding: AppSpacing.md))
+                    }
+                }
+            }
+
+            if let importError {
+                SettingsResultBanner(message: importError, tone: .error)
+            }
+
+            Text("To get an API-format file: open your workflow in ComfyUI and use Workflow ▸ Export (API) (older versions: enable Dev mode, then Save (API Format)).")
+                .font(.appFootnote)
+                .foregroundStyle(Color.appMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func explanation(for choice: ComfyPromptWorkflowChoice) -> String {
+        switch choice {
+        case .builtIn:
+            return "Checkpoint → KSampler → Save Image. You pick the checkpoint when you send."
+        case .custom:
+            return "Your own workflow. The prompt goes into the text encoders feeding the sampler; size, seed, steps and CFG are set when the file has them. A copy is kept by the app."
+        }
+    }
+
+    private func chooseWorkflow() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        panel.prompt = "Use Workflow"
+        panel.message = "Choose a ComfyUI workflow saved with Export (API)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try settings.importCustomWorkflow(from: url)
+            importError = nil
+        } catch {
+            importError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
     }
 }
