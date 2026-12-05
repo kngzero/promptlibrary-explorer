@@ -153,7 +153,7 @@ struct PromptLibraryExplorerApp: App {
                 // Welcome tour (Views/Onboarding): first launch, Help ▸ Welcome Tour….
                 .onboardingHost()
                 .environment(explorerVM)
-                .frame(minWidth: 900, minHeight: 600)
+                .frame(minWidth: 1000, minHeight: 600)
                 .preferredColorScheme(explorerVM.appearanceMode.preferredColorScheme)
                 .onAppear { appDelegate.viewModel = explorerVM }
                 // Spotlight results, when SwiftUI routes the activity to the scene

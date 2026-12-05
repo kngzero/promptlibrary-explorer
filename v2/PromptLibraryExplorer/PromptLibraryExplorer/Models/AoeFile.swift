@@ -7,6 +7,8 @@ struct AoeFile: Codable {
     let analysis: PromptAnalysis?
     let model: String?
     let hint: String?
+    /// Stack's analysis mode ("image", "video"…), when it wrote one.
+    let mode: String?
 }
 
 struct AoeImageBlock: Codable {

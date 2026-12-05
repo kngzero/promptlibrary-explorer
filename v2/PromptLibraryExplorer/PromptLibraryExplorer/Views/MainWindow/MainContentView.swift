@@ -198,7 +198,9 @@ struct MainContentView: View {
                         .v2ColumnPanel(leading: 10)
                         // View ▸ Show Sidebar (⌃⌘S) instead of a title-bar button.
                         .toolbar(removing: .sidebarToggle)
-                        .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 340)
+                        // 260 keeps the top row (Open Folder, Undo, Redo), section
+                        // headers with their buttons and the account card from clumping.
+                        .navigationSplitViewColumnWidth(min: 260, ideal: 280, max: 360)
                 } content: {
                     // v2: on the ground, not a panel (the website's workspace).
                     ContentBrowserView(collapsedGroups: $collapsedGroups)
@@ -545,6 +547,9 @@ struct MainContentView: View {
                 let item = items[idx]
                 if item.isDirectory {
                     Task { await vm.selectFolder(item.url) }
+                } else if FileHelpers.isAoeFile(item.name) {
+                    // .aoe opens its own window (Views/AoeWindow); Space still previews it.
+                    ContentItemActions.open(item, at: idx, vm: vm)
                 } else if FileHelpers.isPreviewable(item) {
                     vm.lightboxIndex = idx
                     vm.lightboxOpen = true

@@ -13,13 +13,14 @@ struct InspectorSection<Content: View, Trailing: View>: View {
     var showsRule = true
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
-    @State private var isExpanded = true
+    @State private var isExpanded: Bool
 
-    init(_ title: String, showsRule: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, showsRule: Bool = true, initiallyExpanded: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.showsRule = showsRule
         self.trailing = trailing
         self.content = content
+        _isExpanded = State(initialValue: initiallyExpanded)
     }
 
     var body: some View {
@@ -61,8 +62,8 @@ struct InspectorSection<Content: View, Trailing: View>: View {
 }
 
 extension InspectorSection where Trailing == EmptyView {
-    init(_ title: String, showsRule: Bool = true, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title, showsRule: showsRule, trailing: { EmptyView() }, content: content)
+    init(_ title: String, showsRule: Bool = true, initiallyExpanded: Bool = true, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title, showsRule: showsRule, initiallyExpanded: initiallyExpanded, trailing: { EmptyView() }, content: content)
     }
 }
 

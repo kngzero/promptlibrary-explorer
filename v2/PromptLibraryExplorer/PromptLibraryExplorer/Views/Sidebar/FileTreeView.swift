@@ -641,6 +641,8 @@ private struct SidebarToolbar: View {
             } label: {
                 Label("Open Folder", systemImage: "folder.badge.plus")
                     .font(.appSans(12, .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundStyle(Color.appPrimaryText)
                     .padding(.horizontal, 12)
                     .frame(height: 30)
