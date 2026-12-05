@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>explorer app icon (flat)</title>
+  <!-- macOS grid: 1024 canvas, 824 body at 100 px inset, corner radius 185.4 (0.225 of body) -->
+  <g id="tile">
+    <path id="tile-fill" d="M285.4,100H738.6A185.4,185.4 0 0 1 924,285.4V738.6A185.4,185.4 0 0 1 738.6,924H285.4A185.4,185.4 0 0 1 100,738.6V285.4A185.4,185.4 0 0 1 285.4,100Z" fill="#141414"/>
+    <path id="tile-edge" d="M285.4,100H738.6A185.4,185.4 0 0 1 924,285.4V738.6A185.4,185.4 0 0 1 738.6,924H285.4A185.4,185.4 0 0 1 100,738.6V285.4A185.4,185.4 0 0 1 285.4,100Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  </g>
+  <g id="glyph">
+    <path id="cell-mood-arch" d="M311.45,491V387.05A85.05,85.05 0 0 1 481.55,387.05V491Z" fill="#E879F9"/>
+    <path id="cell-story-bubble" d="M627.5,302A94.5,94.5 0 0 1 722,396.5A94.5,94.5 0 0 1 627.5,491H533V396.5A94.5,94.5 0 0 1 627.5,302Z" fill="#FF8A7A"/>
+    <path id="cell-images-circle" d="M302,627.5A94.5,94.5 0 1 1 491,627.5A94.5,94.5 0 1 1 302,627.5Z" fill="#7CB4FF"/>
+    <path id="cell-stack-bar-1" d="M627.5,533H722V580.25H545.661A94.5,94.5 0 0 1 627.5,533Z" fill="#FBBF24"/>
+    <path id="cell-stack-bar-2" d="M536.001,603.875H722V627.5A94.5,94.5 0 0 1 718.999,651.125H533V627.5A94.5,94.5 0 0 1 536.001,603.875Z" fill="#FBBF24"/>
+    <path id="cell-stack-bar-3" d="M533,674.75H709.339A94.5,94.5 0 0 1 627.5,722H533Z" fill="#FBBF24"/>
+  </g>
+</svg>
