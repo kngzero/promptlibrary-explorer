@@ -196,8 +196,8 @@ struct MainContentView: View {
                 NavigationSplitView(columnVisibility: $splitViewVisibility) {
                     FileTreeView()
                         .v2ColumnPanel(leading: 10)
-                        // View ▸ Show Sidebar (⌃⌘S) instead of a title-bar button.
-                        .toolbar(removing: .sidebarToggle)
+                        // The system sidebar toggle stays (beside the window
+                        // buttons, as in the design); View ▸ Show Sidebar (⌃⌘S) too.
                         // 260 keeps the top row (Open Folder, Undo, Redo), section
                         // headers with their buttons and the account card from clumping.
                         .navigationSplitViewColumnWidth(min: 260, ideal: 280, max: 360)
