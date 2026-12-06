@@ -1,64 +1,122 @@
 import SwiftUI
 
-/// The title bar's centred identity: an AOE file badge, the file name and
-/// "Art Official Element · from Stack".
-struct AoeTitleIdentity: View {
-    let fileName: String
-
+/// The AOE file badge: a white page with "AOE" at its foot.
+struct AoeFileBadge: View {
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.appPrimaryText)
-                Text("AOE")
-                    .font(.appDisplay(8))
-                    .foregroundStyle(Color.appChosenInk)
-                    .padding(.bottom, 3)
-            }
-            .frame(width: 22, height: 26)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(fileName)
-                    .font(.appSans(13, .bold))
-                    .foregroundStyle(Color.appPrimaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("Art Official Element · from Stack")
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                    .lineLimit(1)
-            }
+        ZStack(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.appPrimaryText)
+            Text("AOE")
+                .font(.appDisplay(8))
+                .foregroundStyle(Color.appChosenInk)
+                .padding(.bottom, 3)
         }
-        .frame(maxWidth: 420)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
+        .frame(width: 22, height: 26)
+        .accessibilityHidden(true)
     }
 }
 
-/// The .aoe window's content: the picture on black, and an inspector with the
-/// prompt, Stack's analysis, the source fields and the raw JSON.
-struct AoeDocumentView: View {
+/// An .aoe file (Art Official Element, written by Stack) opened from the browser
+/// or Finder: a page over the browser and the details panel, like Edit Image and
+/// Compare (the sidebar stays; the browser keeps running underneath). The
+/// header has Back, the file's name, Show in Finder and Done; the picture sits on
+/// the stage, and the inspector holds the prompt, Stack's analysis, the source
+/// fields, the raw JSON and the actions. Esc, ⌘[, Back or Done return to the
+/// browser; navigating in the sidebar does too.
+struct AoePageView: View {
+    @Environment(ExplorerViewModel.self) private var vm
     let document: AoeDocument
     let actions: AoeDocumentActions
 
     @State private var copied = false
 
+    init(document: AoeDocument, viewModel: ExplorerViewModel) {
+        self.document = document
+        self.actions = AoeDocumentActions(document: document, viewModel: viewModel)
+    }
+
+    /// Another page or the sidebar took over: this one makes way.
+    private var isCoveredByAnotherPage: Bool {
+        vm.isEditorPageActive || vm.isTrimPageActive || vm.isComparePageActive
+            || vm.isMapTimelinePageActive || vm.isSimilarImagesPageActive || OnlineLibraryStore.shared.isPageOpen
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            picture
-            inspector
+        VStack(spacing: 12) {
+            header
+            HStack(spacing: 12) {
+                VStack(spacing: 14) {
+                    picture
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .taskStage()
+                    if !document.factsLine.isEmpty {
+                        Text(document.factsLine)
+                            .font(.appCaption)
+                            .foregroundStyle(Color.appMuted)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                inspector
+                    .frame(width: 340)
+                    .frame(maxHeight: .infinity)
+                    .v2Panel()
+            }
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .padding(.top, 4)
         .background(Color.appGround)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.appLine).frame(height: 1).accessibilityHidden(true)
+        .onChange(of: vm.comparePageNavigationKey) { _, _ in vm.closeAoePage() }
+        .onChange(of: isCoveredByAnotherPage) { _, covered in
+            if covered { vm.closeAoePage() }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(document.fileName)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { vm.closeAoePage() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.appIcon(13, weight: .semibold))
+            }
+            .buttonStyle(InspectorRoundButtonStyle(diameter: 34))
+            .help("Back (⌘[)")
+            .accessibilityLabel("Back to the browser")
+            AoeFileBadge()
+                .padding(.leading, 4)
+            Text(document.fileName.uppercased())
+                .font(.appDisplay(22))
+                .foregroundStyle(Color.appPrimaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+            Text("Art Official Element · from Stack")
+                .font(.appSans(12))
+                .foregroundStyle(Color.appMuted)
+                .lineLimit(1)
+                .layoutPriority(-1)
+            Spacer(minLength: AppSpacing.lg)
+            Button(action: actions.showInFinder) {
+                Image(systemName: "folder")
+                    .font(.appIcon(14, weight: .medium))
+            }
+            .buttonStyle(InspectorRoundButtonStyle(diameter: 34))
+            .help("Show in Finder")
+            .accessibilityLabel("Show in Finder")
+            // Esc is owned by the key monitor (no key equivalent here).
+            Button("Done") { vm.closeAoePage() }
+                .buttonStyle(InspectorChipButtonStyle(filled: true, height: 38))
+                .help("Back to the browser (Esc)")
+        }
+        .frame(minHeight: 34)
     }
 
     // MARK: Picture
 
     private var picture: some View {
-        VStack(spacing: 16) {
+        Group {
             if let image = document.image {
                 Image(nsImage: image)
                     .resizable()
@@ -66,7 +124,7 @@ struct AoeDocumentView: View {
                     .aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .shadow(color: .black.opacity(0.5), radius: 30, y: 20)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(28)
                     .accessibilityLabel(document.analysisRows.first?.value ?? "The element's picture")
             } else {
                 VStack(spacing: 10) {
@@ -76,18 +134,8 @@ struct AoeDocumentView: View {
                         .font(.appBody)
                 }
                 .foregroundStyle(Color.appMuted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if !document.factsLine.isEmpty {
-                Text(document.factsLine)
-                    .font(.appCallout)
-                    .foregroundStyle(Color.appMuted)
-                    .textSelection(.enabled)
             }
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
     }
 
     // MARK: Inspector
@@ -106,19 +154,11 @@ struct AoeDocumentView: View {
             footer
                 .padding(.top, 2)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 2)
-        .padding(.bottom, 18)
-        .frame(width: 420)
-        .frame(maxHeight: .infinity)
-        .background(Color.appBackground)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Color.appLine).frame(width: 1).accessibilityHidden(true)
-        }
+        .padding(18)
     }
 
     private var fullPromptSection: some View {
-        InspectorSection("Full Prompt", showsRule: false, displayHeader: true) {
+        InspectorSection("Full Prompt", showsRule: false) {
             ScrollView {
                 Text(document.fullPrompt.isEmpty ? "No prompt in this file." : document.fullPrompt)
                     .font(.appBody)
@@ -128,7 +168,7 @@ struct AoeDocumentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
             }
-            .frame(height: 150)
+            .frame(height: 130)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.appGround))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.appLine, lineWidth: 1))
         }
@@ -150,12 +190,11 @@ struct AoeDocumentView: View {
             .disabled(document.fullPrompt.isEmpty)
             .help(copied ? "Copied" : "Copy Prompt")
             .accessibilityLabel(copied ? "Copied" : "Copy Prompt")
-            .padding(.top, 10)
         }
     }
 
     private var analysisSection: some View {
-        InspectorSection("Analysis", displayHeader: true) {
+        InspectorSection("Analysis") {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
                 ForEach(document.analysisRows, id: \.key) { row in
                     let colour = Color.segmentText(forAnalysisKey: row.key) ?? .appMuted
@@ -169,7 +208,7 @@ struct AoeDocumentView: View {
                                 .font(.appSans(12, .bold))
                                 .foregroundStyle(colour)
                         }
-                        .frame(width: 86, alignment: .leading)
+                        .frame(width: 76, alignment: .leading)
                         .gridColumnAlignment(.leading)
 
                         Text(row.value)
@@ -186,7 +225,7 @@ struct AoeDocumentView: View {
     }
 
     private var sourceSection: some View {
-        InspectorSection("Source", displayHeader: true) {
+        InspectorSection("Source") {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
                 sourceRow("Model", document.modelName ?? "Not recorded")
                 sourceRow("Mode", document.mode.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Not recorded")
@@ -200,7 +239,7 @@ struct AoeDocumentView: View {
             Text(label)
                 .font(.appCallout)
                 .foregroundStyle(Color.appMuted)
-                .frame(width: 86, alignment: .leading)
+                .frame(width: 76, alignment: .leading)
             Text(value)
                 .font(.appCallout)
                 .foregroundStyle(secondary ? Color.appSecondaryText : Color.appPrimaryText)
@@ -211,7 +250,7 @@ struct AoeDocumentView: View {
     }
 
     private var rawJSONSection: some View {
-        InspectorSection("Raw JSON", displayHeader: true, initiallyExpanded: false) {
+        InspectorSection("Raw JSON", initiallyExpanded: false) {
             ScrollView([.vertical, .horizontal]) {
                 Text(document.rawJSON)
                     .font(.system(size: 11, design: .monospaced))
@@ -232,21 +271,22 @@ struct AoeDocumentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Rectangle().fill(Color.appLine).frame(height: 1)
             Text("Stack wrote this file. Explorer only reads it.")
-                .font(.appFootnote)
+                .font(.appCaption)
                 .foregroundStyle(Color.appMuted)
-            HStack(spacing: AppSpacing.sm) {
+            // The two lesser actions, then Open in Stack as the large main button.
+            HStack(spacing: 10) {
                 Button("Compare…", action: actions.compare)
-                    .buttonStyle(InspectorChipButtonStyle(height: 38, fullWidth: true))
+                    .buttonStyle(InspectorChipButtonStyle(height: 44, fullWidth: true, horizontalPadding: 8))
                     .disabled(!actions.canCompare)
                     .help("Compare with another .aoe")
                 Button("Save Image…", action: actions.saveImage)
-                    .buttonStyle(InspectorChipButtonStyle(height: 38, fullWidth: true))
+                    .buttonStyle(InspectorChipButtonStyle(height: 44, fullWidth: true, horizontalPadding: 8))
                     .disabled(!actions.canSaveImage)
                     .help("Save the picture as a PNG")
-                Button("Open in Stack", action: actions.openInStack)
-                    .buttonStyle(InspectorChipButtonStyle(filled: true, height: 38, fullWidth: true))
-                    .help("Opens Stack on the web and shows this file in Finder: open it there with Analyze ▸ Open, or drop it in")
             }
+            Button("Open in Stack", action: actions.openInStack)
+                .buttonStyle(InspectorChipButtonStyle(filled: true, height: 52, fullWidth: true, prominent: true))
+                .help("Opens Stack on the web and shows this file in Finder: open it there with Analyze ▸ Open, or drop it in")
         }
     }
 }

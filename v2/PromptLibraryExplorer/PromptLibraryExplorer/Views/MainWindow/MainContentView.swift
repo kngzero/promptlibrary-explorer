@@ -209,6 +209,7 @@ struct MainContentView: View {
                         .coveredBySimilarImagesPage(vm.isTrimPageActive)   // Views/Media (Trim)
                         .coveredBySimilarImagesPage(vm.isMapTimelinePageActive)   // Views/Timeline, Views/Map
                         .coveredBySimilarImagesPage(OnlineLibraryStore.shared.isPageOpen)   // Views/OnlineLibrary
+                        .coveredBySimilarImagesPage(vm.isAoePageActive)   // Views/Aoe
                         .background(SizeReporter(size: $contentColumnSize))
                         .navigationSplitViewColumnWidth(min: 400, ideal: 600)
                 } detail: {
@@ -219,6 +220,7 @@ struct MainContentView: View {
                         .coveredBySimilarImagesPage(vm.isTrimPageActive)   // Views/Media (Trim)
                         .coveredBySimilarImagesPage(vm.isMapTimelinePageActive)   // Views/Timeline, Views/Map
                         .coveredBySimilarImagesPage(OnlineLibraryStore.shared.isPageOpen)   // Views/OnlineLibrary
+                        .coveredBySimilarImagesPage(vm.isAoePageActive)   // Views/Aoe
                         .background(SizeReporter(size: $detailColumnSize))
                         // 330 is the design's details width; content below 300 clipped.
                         .navigationSplitViewColumnWidth(min: 300, ideal: 345, max: 440)
@@ -276,6 +278,17 @@ struct MainContentView: View {
                     if let session = vm.editorSession, contentColumnSize.width > 0 {
                         EditorPageView(session: session)
                             .id(session.id)
+                            .v2TaskPage()
+                            .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
+                            .transition(.opacity.animation(.easeInOut(duration: 0.12)))
+                    }
+                }
+                // .aoe page (an .aoe opened from the browser or Finder, Views/Aoe):
+                // same footprint, on the ground like the editor.
+                .overlay(alignment: .bottomTrailing) {
+                    if let aoe = vm.aoePage, contentColumnSize.width > 0 {
+                        AoePageView(document: aoe, viewModel: vm)
+                            .id(aoe.url.path)
                             .v2TaskPage()
                             .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
                             .transition(.opacity.animation(.easeInOut(duration: 0.12)))
@@ -408,6 +421,15 @@ struct MainContentView: View {
         if OnlineLibraryStore.shared.isPageOpen {
             if event.modifierFlags.contains(.command) { return false }
             return OnlineLibraryStore.shared.handleKey(event.keyCode)
+        }
+
+        // The .aoe page: Esc / ⌘[ go back; the browser's bare keys stop here.
+        if vm.isAoePageActive {
+            return vm.handleAoePageKey(
+                keyCode: event.keyCode,
+                characters: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags
+            )
         }
 
         // The Trim page: Esc closes, Space plays; the browser's bare keys stop here.
@@ -795,7 +817,7 @@ private extension View {
     /// A page covering the content and details columns (Similar Images,
     /// Compare, Timeline / Map, Trim, Editor): one v2 panel over both, on the
     /// ground, edge-aligned with the panels it covers.
-    /// The task pages (Edit Image, Trim, Compare) sit on the ground with the same
+    /// The task pages (Edit Image, Trim, Compare, .aoe) sit on the ground with the same
     /// insets; their stage and inspector are panels of their own.
     func v2TaskPage() -> some View {
         self

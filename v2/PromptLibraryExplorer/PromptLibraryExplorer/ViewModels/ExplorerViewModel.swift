@@ -362,6 +362,8 @@ final class ExplorerViewModel {
     var statisticsOpen = false
     var isLoadingComparison = false
     var comparisonSession: AoeComparisonSession?
+    /// The .aoe page (Views/Aoe): an .aoe file opened from the browser or Finder.
+    var aoePage: AoeDocument?
     var deleteConfirmationRequest: DeleteConfirmationRequest?
     var metadataEditorPath: String?
 

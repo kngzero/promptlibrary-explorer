@@ -321,9 +321,9 @@ extension ExplorerViewModel {
             recordRecentFolderIfNeeded(first)
         } else {
             await revealFile(at: first)
-            // .aoe files from Finder also open in their own window.
-            for url in urls where FileHelpers.isAoeFile(url.lastPathComponent) {
-                AoeDocumentWindows.show(url.standardizedFileURL, viewModel: self)
+            // An .aoe file from Finder opens as the .aoe page.
+            if let aoe = urls.last(where: { FileHelpers.isAoeFile($0.lastPathComponent) }) {
+                openAoePage(aoe)
             }
         }
     }

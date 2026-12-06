@@ -13,9 +13,9 @@ enum ContentItemActions {
             // selectFolder leaves collection mode on its own.
             Task { await vm.selectFolder(item.url) }
         } else if FileHelpers.isAoeFile(item.name), CloudFileStatus.isLocallyAvailable(item.url) {
-            // .aoe files open in their own window (Views/AoeWindow); Space
-            // still previews them in the lightbox.
-            AoeDocumentWindows.show(item.url, viewModel: vm)
+            // .aoe files open as a page in the main window (Views/Aoe);
+            // Space still previews them in the lightbox.
+            vm.openAoePage(item.url)
         } else if FileHelpers.isPreviewable(item) {
             vm.lightboxIndex = index
             vm.lightboxOpen = true

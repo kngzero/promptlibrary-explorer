@@ -64,7 +64,9 @@ struct InspectorSection<Content: View, Trailing: View>: View {
                     .transition(.opacity)
             }
         }
-        .padding(.vertical, 16)
+        // A section without a rule is the first: it starts flush with the top.
+        .padding(.top, showsRule ? 16 : 0)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) {
             if showsRule { Rectangle().fill(Color.appLine).frame(height: 1) }
@@ -133,6 +135,9 @@ struct InspectorChipButtonStyle: ButtonStyle {
     var filled = false
     var height: CGFloat = 40
     var fullWidth = false
+    var horizontalPadding: CGFloat = 14
+    /// The page's main action (Open in Stack): 14 pt bold.
+    var prominent = false
 
     func makeBody(configuration: Configuration) -> some View {
         Surface(configuration: configuration, style: self)
@@ -146,9 +151,11 @@ struct InspectorChipButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.appSans(13, .semibold))
+                .font(style.prominent ? .appSans(14, .bold) : .appSans(13, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(style.filled ? Color.appChosenInk : Color.appPrimaryText)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, style.horizontalPadding)
                 .frame(maxWidth: style.fullWidth ? .infinity : nil)
                 .frame(height: style.height)
                 .background(

@@ -611,117 +611,23 @@ struct ContentStatusBarView: View {
             .clipped()
 
             if hasCullTargets {
-                CullingTools(count: cullCount)
-                    .fixedSize()
-                    .transition(.opacity)
+                ViewThatFits(in: .horizontal) {
+                    CullingTools(count: cullCount).fixedSize()
+                    CullingTools(count: 0).fixedSize()
+                }
+                .layoutPriority(1)
+                .transition(.opacity)
             }
 
-            HStack(spacing: 10) {
-                // Visual index progress (click for pause / resume / stop).
-                VisualIndexStatusItem()
-
-                if let colorFilter = vm.filterConfig.colorFilter {
-                    ColorFilterChip(filter: colorFilter)
-                }
-
-                // Active tag filter indicator
-                if let tagID = vm.filterByTagID,
-                   let tag = vm.allTags.first(where: { $0.id == tagID }) {
-                    HStack(spacing: AppSpacing.xs) {
-                        Circle().fill(tag.color).frame(width: 6, height: 6)
-                        Text(tag.name)
-                            .font(.appIcon(9))
-                            .foregroundStyle(Color.appMuted)
-                        Button {
-                            vm.filterByTagID = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.appIcon(9))
-                        }
-                        .buttonStyle(AppIconButtonStyle(width: 16, height: 16, cornerRadius: AppRadius.md, showsRestingChrome: false))
-                        .help("Clear Tag Filter")
-                        .accessibilityLabel("Clear \(tag.name) tag filter")
-                    }
-                }
-
-                if vm.searchMode != .filename {
-                    Text("Search: \(vm.searchMode.displayName)")
-                        .font(.appIcon(9, weight: .medium))
-                        .foregroundStyle(Color.appAccent)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, AppSpacing.xxs)
-                        .background(Color.appAccent.opacity(0.12))
-                        .cornerRadius(AppRadius.xs)
-                }
-
-                Divider().frame(height: 10)
-
-                Button {
-                    vm.thumbnailsOnly.toggle()
-                    vm.persistThumbnailsOnly()
-                } label: {
-                    Image(systemName: vm.thumbnailsOnly ? "text.below.photo.fill" : "text.below.photo")
-                        .font(.appIcon(11, weight: .medium))
-                }
-                .buttonStyle(
-                    AppIconButtonStyle(
-                        width: 26,
-                        height: 22,
-                        cornerRadius: AppRadius.sm,
-                        showsRestingChrome: false,
-                        restingForeground: vm.thumbnailsOnly ? Color.appAccent : Color.appMuted
-                    )
-                )
-                .help(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
-                .accessibilityLabel(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
-
-                Button {
-                    vm.statisticsOpen = true
-                } label: {
-                    Image(systemName: "chart.bar")
-                        .font(.appIcon(11, weight: .medium))
-                }
-                .buttonStyle(AppIconButtonStyle(width: 26, height: 22, cornerRadius: AppRadius.sm, showsRestingChrome: false))
-                .help("Folder Statistics")
-                .accessibilityLabel("Folder Statistics")
-
-                Divider().frame(height: 10)
-
-                // Grid / List (View ▸ as Grid ⌘1, as List ⌘2).
-                HStack(spacing: 2) {
-                    ForEach(BrowserViewMode.allCases) { mode in
-                        Button {
-                            vm.viewMode = mode
-                        } label: {
-                            Image(systemName: mode.systemImage)
-                                .font(.appIcon(11, weight: .semibold))
-                                .foregroundStyle(vm.viewMode == mode ? Color.appChosenInk : Color.appSecondaryText)
-                                .frame(width: 28, height: 22)
-                                .background(Capsule().fill(vm.viewMode == mode ? Color.appChosen : Color.clear))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help("View as \(mode.title) (⌘\(mode == .grid ? 1 : 2))")
-                        .accessibilityLabel("View as \(mode.title)")
-                        .accessibilityAddTraits(vm.viewMode == mode ? .isSelected : [])
-                    }
-                }
-
-                Divider().frame(height: 10)
-
-                // Thumbnail Size
-                HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "square.grid.3x3")
-                        .font(.caption)
-                        .foregroundStyle(Color.appMuted)
-                    Slider(value: $vm.thumbnailSize, in: 1...10, step: 1)
-                        .frame(width: 80)
-                        .onChange(of: vm.thumbnailSize) { _, _ in
-                            vm.persistThumbnailSize()
-                        }
-                }
+            // The bar folds as the column narrows (no slider and statistics,
+            // then just the essentials), so it never sets the browser's
+            // minimum width and the panels either side stay resizable.
+            ViewThatFits(in: .horizontal) {
+                trailingControls(compact: false)
+                trailingControls(compact: true)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+            .clipped()
         }
         .padding(.horizontal, 20)
         .frame(height: LayoutMetrics.panelHeaderHeight + 6)
@@ -731,6 +637,123 @@ struct ContentStatusBarView: View {
             recomputeStats()
         }
         .onAppear { recomputeStats() }
+    }
+
+    /// The bar's right side: indexing, filters, then the view controls.
+    /// `compact` drops the thumbnails / statistics buttons and the size slider.
+    @ViewBuilder
+    private func trailingControls(compact: Bool) -> some View {
+        @Bindable var vm = vm
+        HStack(spacing: 10) {
+            // Visual index progress (click for pause / resume / stop).
+            VisualIndexStatusItem()
+
+            if let colorFilter = vm.filterConfig.colorFilter {
+                ColorFilterChip(filter: colorFilter)
+            }
+
+            // Active tag filter indicator
+            if let tagID = vm.filterByTagID,
+               let tag = vm.allTags.first(where: { $0.id == tagID }) {
+                HStack(spacing: AppSpacing.xs) {
+                    Circle().fill(tag.color).frame(width: 6, height: 6)
+                    Text(tag.name)
+                        .font(.appIcon(9))
+                        .foregroundStyle(Color.appMuted)
+                    Button {
+                        vm.filterByTagID = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.appIcon(9))
+                    }
+                    .buttonStyle(AppIconButtonStyle(width: 16, height: 16, cornerRadius: AppRadius.md, showsRestingChrome: false))
+                    .help("Clear Tag Filter")
+                    .accessibilityLabel("Clear \(tag.name) tag filter")
+                }
+            }
+
+            if vm.searchMode != .filename {
+                Text("Search: \(vm.searchMode.displayName)")
+                    .font(.appIcon(9, weight: .medium))
+                    .foregroundStyle(Color.appAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, AppSpacing.xxs)
+                    .background(Color.appAccent.opacity(0.12))
+                    .cornerRadius(AppRadius.xs)
+            }
+
+            if !compact {
+            Divider().frame(height: 10)
+
+            Button {
+                vm.thumbnailsOnly.toggle()
+                vm.persistThumbnailsOnly()
+            } label: {
+                Image(systemName: vm.thumbnailsOnly ? "text.below.photo.fill" : "text.below.photo")
+                    .font(.appIcon(11, weight: .medium))
+            }
+            .buttonStyle(
+                AppIconButtonStyle(
+                    width: 26,
+                    height: 22,
+                    cornerRadius: AppRadius.sm,
+                    showsRestingChrome: false,
+                    restingForeground: vm.thumbnailsOnly ? Color.appAccent : Color.appMuted
+                )
+            )
+            .help(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
+            .accessibilityLabel(vm.thumbnailsOnly ? "Show file names" : "Thumbnails only")
+
+            Button {
+                vm.statisticsOpen = true
+            } label: {
+                Image(systemName: "chart.bar")
+                    .font(.appIcon(11, weight: .medium))
+            }
+            .buttonStyle(AppIconButtonStyle(width: 26, height: 22, cornerRadius: AppRadius.sm, showsRestingChrome: false))
+            .help("Folder Statistics")
+            .accessibilityLabel("Folder Statistics")
+            }
+
+            Divider().frame(height: 10)
+
+            // Grid / List (View ▸ as Grid ⌘1, as List ⌘2).
+            HStack(spacing: 2) {
+                ForEach(BrowserViewMode.allCases) { mode in
+                    Button {
+                        vm.viewMode = mode
+                    } label: {
+                        Image(systemName: mode.systemImage)
+                            .font(.appIcon(11, weight: .semibold))
+                            .foregroundStyle(vm.viewMode == mode ? Color.appChosenInk : Color.appSecondaryText)
+                            .frame(width: 28, height: 22)
+                            .background(Capsule().fill(vm.viewMode == mode ? Color.appChosen : Color.clear))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("View as \(mode.title) (⌘\(mode == .grid ? 1 : 2))")
+                    .accessibilityLabel("View as \(mode.title)")
+                    .accessibilityAddTraits(vm.viewMode == mode ? .isSelected : [])
+                }
+            }
+
+            if !compact {
+            Divider().frame(height: 10)
+
+            // Thumbnail Size
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "square.grid.3x3")
+                    .font(.caption)
+                    .foregroundStyle(Color.appMuted)
+                Slider(value: $vm.thumbnailSize, in: 1...10, step: 1)
+                    .frame(width: 80)
+                    .onChange(of: vm.thumbnailSize) { _, _ in
+                        vm.persistThumbnailSize()
+                    }
+            }
+            }
+        }
+        .fixedSize()
     }
 
     private var cullCount: Int { vm.cullTargets(for: .rating(0)).count }
