@@ -307,8 +307,8 @@ final class PreviewHTTPServer: @unchecked Sendable {
     }
 
     static let reasons: [Int: String] = [
-        200: "OK", 204: "No Content", 206: "Partial Content", 400: "Bad Request", 403: "Forbidden",
-        404: "Not Found", 405: "Method Not Allowed", 410: "Gone", 416: "Range Not Satisfiable", 503: "Service Unavailable",
+        200: "OK", 202: "Accepted", 204: "No Content", 206: "Partial Content", 400: "Bad Request", 403: "Forbidden",
+        404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 410: "Gone", 416: "Range Not Satisfiable", 503: "Service Unavailable",
     ]
 
     static func head(_ status: Int, _ headers: [String: String], close: Bool = true) -> Data {

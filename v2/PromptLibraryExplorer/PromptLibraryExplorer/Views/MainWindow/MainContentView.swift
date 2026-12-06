@@ -856,11 +856,20 @@ private struct DevicePreviewHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // One sheet: a phone asking to stay paired comes first, then the QR code.
             .sheet(isPresented: Binding(
-                get: { DevicePreviewService.shared.isSheetShown },
-                set: { DevicePreviewService.shared.isSheetShown = $0 }
+                get: { DevicePreviewService.shared.isSheetShown || DevicePreviewService.shared.pendingPairing != nil },
+                set: { shown in
+                    guard !shown else { return }
+                    let service = DevicePreviewService.shared
+                    if service.pendingPairing != nil { service.denyPairing() } else { service.isSheetShown = false }
+                }
             )) {
-                DevicePreviewSheet()
+                if let request = DevicePreviewService.shared.pendingPairing {
+                    DevicePreviewPairSheet(request: request)
+                } else {
+                    DevicePreviewSheet()
+                }
             }
             .onChange(of: vm.devicePreviewTarget) { _, target in
                 DevicePreviewService.shared.focus(on: target)

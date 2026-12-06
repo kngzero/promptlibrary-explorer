@@ -31,6 +31,15 @@ final class DevicePreviewService {
         let name: String
         let address: String
         var playback: Playback?
+        /// Set when this device is paired (its Home Screen icon opens the preview).
+        var pairingID: UUID?
+    }
+
+    /// A phone asking to stay paired, waiting for Keep Paired / Don't Allow.
+    struct PairRequest: Equatable {
+        var streamID: UUID
+        let deviceKey: String
+        let name: String
     }
 
     /// What the phone reports about the video or audio playing on it.
@@ -46,6 +55,13 @@ final class DevicePreviewService {
     private(set) var devices: [Device] = []
     private(set) var current: DevicePreviewItem.Kind?
     var isSheetShown = false
+    private(set) var pairings: [DevicePreviewPairing] = []
+    private(set) var pendingPairing: PairRequest?
+
+    /// Where pairings are kept (tests use their own suite).
+    @ObservationIgnored var defaults: UserDefaults = .standard {
+        didSet { pairings = DevicePreviewPairings.load(from: defaults) }
+    }
 
     var isRunning: Bool { phase == .running || phase == .starting }
 
@@ -80,12 +96,16 @@ final class DevicePreviewService {
     @ObservationIgnored private var currentEvent: String?
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var refusedDeviceKeys: Set<String> = []
+    @ObservationIgnored private var refusedPairings: Set<UUID> = []
+    @ObservationIgnored private var iconPNG: Data?
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     static let preferredPort: UInt16 = 8765
 
-    private init() {}
+    private init() {
+        pairings = DevicePreviewPairings.load(from: defaults)
+    }
 
     // MARK: Start / stop
 
@@ -104,6 +124,7 @@ final class DevicePreviewService {
         phase = .starting
         token = Self.randomToken()
         refusedDeviceKeys = []
+        refusedPairings = []
         let server = PreviewHTTPServer()
         server.route = { [weak self] request in
             await self?.handle(request) ?? .text(503, "Stopped")
@@ -154,6 +175,7 @@ final class DevicePreviewService {
         currentTarget = nil
         current = nil
         address = nil
+        pendingPairing = nil
         phase = .stopped
         isSheetShown = false
         if let reason { Self.toast(reason, type: .info) }
@@ -162,6 +184,9 @@ final class DevicePreviewService {
     /// Drops one device; it can't reconnect with this session's key.
     func disconnect(_ device: Device) {
         refusedDeviceKeys.insert(device.deviceKey)
+        // A paired phone stays out until the next session (it keeps its pairing).
+        if let pairingID = device.pairingID { refusedPairings.insert(pairingID) }
+        if pendingPairing?.deviceKey == device.deviceKey { pendingPairing = nil }
         server?.close(stream: device.id, finalEvent: "end")
         devices.removeAll { $0.id == device.id }
     }
@@ -205,7 +230,7 @@ final class DevicePreviewService {
         while itemOrder.count > 2 { items.removeValue(forKey: itemOrder.removeFirst()) }
         currentItemID = item.id
         current = item.kind
-        currentEvent = item.eventJSON(token: token, index: index, count: count)
+        currentEvent = item.eventJSON(index: index, count: count)
         server?.broadcast(event: "item", data: currentEvent!)
     }
 
@@ -226,20 +251,87 @@ final class DevicePreviewService {
         server?.broadcast(event: "control", data: json)
     }
 
+    // MARK: Pairing (Keep on Home Screen)
+
+    /// Keep Paired: the phone gets a lasting key (only its hash stays here)
+    /// and moves its page to it, so Add to Home Screen keeps that address.
+    func approvePairing() {
+        guard let request = pendingPairing else { return }
+        pendingPairing = nil
+        guard pairings.count < DevicePreviewPairings.limit,
+              let index = devices.firstIndex(where: { $0.id == request.streamID })
+        else { return }
+        let key = Self.randomToken() + Self.randomToken()
+        let pairing = DevicePreviewPairing(
+            id: UUID(),
+            name: DevicePreviewPairings.uniqueName(request.name, among: pairings),
+            keyHash: DevicePreviewPairings.hash(key),
+            pairedAt: Date(),
+            lastUsed: Date()
+        )
+        pairings.append(pairing)
+        DevicePreviewPairings.save(pairings, to: defaults)
+        devices[index].pairingID = pairing.id
+        server?.send(event: "paired", data: #"{"key":"\#(key)"}"#, to: request.streamID)
+    }
+
+    func denyPairing() {
+        guard let request = pendingPairing else { return }
+        pendingPairing = nil
+        server?.send(event: "pair-denied", data: "{}", to: request.streamID)
+    }
+
+    /// Forget: the device's Home Screen icon stops working; it can pair again by scanning.
+    func forget(_ pairing: DevicePreviewPairing) {
+        pairings.removeAll { $0.id == pairing.id }
+        DevicePreviewPairings.save(pairings, to: defaults)
+        for device in devices where device.pairingID == pairing.id {
+            server?.close(stream: device.id, finalEvent: "unpaired")
+        }
+        devices.removeAll { $0.pairingID == pairing.id }
+    }
+
+    func isConnected(_ pairing: DevicePreviewPairing) -> Bool {
+        devices.contains { $0.pairingID == pairing.id }
+    }
+
     // MARK: Requests
 
+    private enum Access: Equatable {
+        case session
+        case paired(UUID)
+    }
+
+    private func access(for request: PreviewHTTPServer.Request) -> Access? {
+        if Self.keysMatch(request.query["k"] ?? "", token) { return .session }
+        if let key = request.query["p"], let pairing = DevicePreviewPairings.match(key, in: pairings) {
+            return refusedPairings.contains(pairing.id) ? nil : .paired(pairing.id)
+        }
+        return nil
+    }
+
     private func handle(_ request: PreviewHTTPServer.Request) -> PreviewHTTPServer.Response {
-        guard phase == .running, Self.keysMatch(request.query["k"] ?? "", token) else {
+        guard phase == .running else {
             return request.path == "/" ? .text(410, DevicePreviewPage.endedText) : .text(403, "Forbidden")
         }
         guard Self.isAllowedHost(request.headers["host"]) else { return .text(403, "Forbidden") }
+        // The Home Screen icon picture: the app's icon, nothing private.
+        if request.method == "GET" || request.method == "HEAD", ["/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"].contains(request.path) {
+            if iconPNG == nil { iconPNG = Self.iconPNG(side: 180) }
+            guard let iconPNG else { return .text(404, "No icon") }
+            return PreviewHTTPServer.Response(status: 200, headers: ["Cache-Control": "max-age=86400"], body: .data(iconPNG, contentType: "image/png"))
+        }
+        guard let access = access(for: request) else {
+            guard request.path == "/" else { return .text(403, "Forbidden") }
+            return .text(410, request.query["p"] != nil ? DevicePreviewPage.notPairedText : DevicePreviewPage.endedText)
+        }
         let deviceKey = String((request.query["d"] ?? "").prefix(64))
 
         switch (request.method, request.path) {
         case ("GET", "/"), ("HEAD", "/"):
             return PreviewHTTPServer.Response(
                 status: 200,
-                headers: ["Content-Security-Policy": "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"],
+                headers: ["Content-Security-Policy": "default-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"],
                 body: .data(Data(DevicePreviewPage.html.utf8), contentType: "text/html; charset=utf-8")
             )
 
@@ -251,7 +343,16 @@ final class DevicePreviewService {
                 devices.removeAll { $0.id == old.id }
             }
             let id = UUID()
-            devices.append(Device(id: id, deviceKey: deviceKey, name: Self.deviceName(userAgent: request.headers["user-agent"]), address: request.remoteAddress))
+            var name = Self.deviceName(userAgent: request.headers["user-agent"])
+            var pairingID: UUID?
+            if case .paired(let pid) = access, let index = pairings.firstIndex(where: { $0.id == pid }) {
+                pairingID = pid
+                name = pairings[index].name
+                pairings[index].lastUsed = Date()
+                DevicePreviewPairings.save(pairings, to: defaults)
+            }
+            if pendingPairing?.deviceKey == deviceKey { pendingPairing?.streamID = id }
+            devices.append(Device(id: id, deviceKey: deviceKey, name: name, address: request.remoteAddress, pairingID: pairingID))
             if devices.count == 1 { isSheetShown = false }
             if let event = currentEvent {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -284,6 +385,28 @@ final class DevicePreviewService {
             )
             return PreviewHTTPServer.Response(status: 204)
 
+        case ("POST", "/pair"):
+            guard access == .session, let device = devices.first(where: { $0.deviceKey == deviceKey }) else {
+                return .text(409, "This phone is already paired, or it isn't connected.")
+            }
+            guard pairings.count < DevicePreviewPairings.limit else {
+                return .text(409, "Your Mac already has \(DevicePreviewPairings.limit) paired devices. Forget one in Explorer, then try again.")
+            }
+            if let pending = pendingPairing, pending.deviceKey != deviceKey {
+                return .text(409, "Another device is asking right now. Try again in a moment.")
+            }
+            pendingPairing = PairRequest(streamID: device.id, deviceKey: deviceKey, name: device.name)
+            NSApp?.requestUserAttention(.informationalRequest)
+            return PreviewHTTPServer.Response(status: 202)
+
+        case ("POST", "/pair/cancel"):
+            if pendingPairing?.deviceKey == deviceKey { pendingPairing = nil }
+            return PreviewHTTPServer.Response(status: 204)
+
+        case ("GET", "/manifest.webmanifest"):
+            guard case .paired = access, let key = request.query["p"] else { return .text(404, "Not found") }
+            return PreviewHTTPServer.Response(status: 200, body: .data(Self.manifest(pairKey: key), contentType: "application/manifest+json"))
+
         case ("POST", "/nav"):
             guard devices.contains(where: { $0.deviceKey == deviceKey }),
                   let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
@@ -299,6 +422,7 @@ final class DevicePreviewService {
 
     private func deviceLeft(_ id: UUID) {
         devices.removeAll { $0.id == id }
+        if pendingPairing?.streamID == id { pendingPairing = nil }
     }
 
     // MARK: System
@@ -350,7 +474,7 @@ final class DevicePreviewService {
     }
 
     /// Constant-time comparison.
-    static func keysMatch(_ a: String, _ b: String) -> Bool {
+    nonisolated static func keysMatch(_ a: String, _ b: String) -> Bool {
         let x = Array(a.utf8), y = Array(b.utf8)
         guard !y.isEmpty, x.count == y.count else { return false }
         var difference: UInt8 = 0
@@ -369,6 +493,43 @@ final class DevicePreviewService {
         }
         if host == "localhost" { return true }
         return IPv4Address(host) != nil || IPv6Address(host) != nil
+    }
+
+    /// The web-app manifest a paired page links to (Android's Add to Home
+    /// screen; iPhone uses the page's own address and meta tags).
+    static func manifest(pairKey: String) -> Data {
+        var start = URLComponents()
+        start.path = "/"
+        start.queryItems = [URLQueryItem(name: "p", value: pairKey)]
+        let object: [String: Any] = [
+            "name": "Explorer Preview",
+            "short_name": "Preview",
+            "start_url": start.string ?? "/",
+            "scope": "/",
+            "display": "fullscreen",
+            "background_color": "#000000",
+            "theme_color": "#000000",
+            "icons": [["src": "/icon.png", "sizes": "180x180", "type": "image/png"]],
+        ]
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// The app icon on black, cropped past macOS's margin so it fills an iOS tile.
+    static func iconPNG(side: Int) -> Data? {
+        let icon = NSApplication.shared.applicationIconImage ?? NSImage(named: NSImage.applicationIconName)
+        guard let icon,
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let size = CGFloat(side)
+        NSColor.black.setFill()
+        NSRect(x: 0, y: 0, width: size, height: size).fill()
+        let bleed = size * 0.12
+        icon.draw(in: NSRect(x: -bleed, y: -bleed, width: size + bleed * 2, height: size + bleed * 2), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
     }
 
     static func pageURL(host: String, port: UInt16, token: String) -> URL? {

@@ -34,10 +34,12 @@ struct DevicePreviewItem: Sendable {
     let fileURL: URL?
 
     /// The JSON the page receives ("now showing").
-    func eventJSON(token: String, index: Int?, count: Int?) -> String {
+    /// The "item" event. `src` has no key: the page adds its own (the
+    /// session's, or a paired phone's lasting one).
+    func eventJSON(index: Int?, count: Int?) -> String {
         var object: [String: Any] = ["id": id, "kind": kind.rawValue, "name": name, "facts": facts]
         if data != nil || fileURL != nil {
-            object["src"] = "/media/\(id)?k=\(token)"
+            object["src"] = "/media/\(id)"
         }
         if let index, let count, count > 0 { object["index"] = index + 1; object["count"] = count }
         let json = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)

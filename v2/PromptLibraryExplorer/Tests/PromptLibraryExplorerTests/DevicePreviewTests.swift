@@ -89,14 +89,47 @@ final class DevicePreviewTests: XCTestCase {
 
     // MARK: Items
 
+    func testPairingsStoreOnlyAHashAndMatchTheirKey() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "plx-pairings-\(UUID().uuidString)"))
+        let key = DevicePreviewService.randomToken() + DevicePreviewService.randomToken()
+        let pairing = DevicePreviewPairing(id: UUID(), name: "iPhone", keyHash: DevicePreviewPairings.hash(key), pairedAt: Date(), lastUsed: nil)
+        DevicePreviewPairings.save([pairing], to: defaults)
+        let loaded = DevicePreviewPairings.load(from: defaults)
+        XCTAssertEqual(loaded, [pairing])
+        let stored = String(data: try XCTUnwrap(defaults.data(forKey: DevicePreviewPairings.defaultsKey)), encoding: .utf8) ?? ""
+        XCTAssertFalse(stored.contains(key), "the key itself never lands on disk")
+        XCTAssertEqual(DevicePreviewPairings.match(key, in: loaded)?.id, pairing.id)
+        XCTAssertNil(DevicePreviewPairings.match(String(key.dropLast()) + "x", in: loaded))
+        XCTAssertNil(DevicePreviewPairings.match("", in: loaded))
+        XCTAssertEqual(DevicePreviewPairings.uniqueName("iPhone", among: loaded), "iPhone 2")
+        XCTAssertEqual(DevicePreviewPairings.uniqueName("iPad", among: loaded), "iPad")
+        XCTAssertTrue(DevicePreviewPairings.status(pairing, connected: true).hasSuffix("· connected"))
+        DevicePreviewPairings.save([], to: defaults)
+        XCTAssertNil(defaults.data(forKey: DevicePreviewPairings.defaultsKey))
+    }
+
+    func testManifestOpensFullScreenAtThePairedAddress() throws {
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: DevicePreviewService.manifest(pairKey: "abc_DEF-123")) as? [String: Any])
+        XCTAssertEqual(json["start_url"] as? String, "/?p=abc_DEF-123")
+        XCTAssertEqual(json["display"] as? String, "fullscreen")
+    }
+
+    func testPageOffersFullScreenAndHomeScreen() {
+        let html = DevicePreviewPage.html
+        XCTAssertTrue(html.contains("apple-mobile-web-app-capable"))
+        XCTAssertTrue(html.contains("id=\"fsBtn\""))
+        XCTAssertTrue(html.contains("id=\"homeBtn\""))
+        XCTAssertTrue(html.contains("webkitEnterFullscreen"))
+    }
+
     func testItemJSONCarriesTheKeyedSourceAndPosition() throws {
         let item = DevicePreviewItem(id: "abc123", kind: .image, name: "orchid.png", facts: "2048 × 2560", mimeType: "image/jpeg", data: Data([1]), fileURL: nil)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(item.eventJSON(token: "KEY", index: 2, count: 16).utf8)) as? [String: Any])
-        XCTAssertEqual(json["src"] as? String, "/media/abc123?k=KEY")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(item.eventJSON(index: 2, count: 16).utf8)) as? [String: Any])
+        XCTAssertEqual(json["src"] as? String, "/media/abc123", "the page adds its own key")
         XCTAssertEqual(json["index"] as? Int, 3)
         XCTAssertEqual(json["count"] as? Int, 16)
         let none = DevicePreviewItem(id: "x", kind: .none, name: "Folder", facts: "", mimeType: nil, data: nil, fileURL: nil)
-        XCTAssertFalse(none.eventJSON(token: "KEY", index: nil, count: nil).contains("src"))
+        XCTAssertFalse(none.eventJSON(index: nil, count: nil).contains("src"))
     }
 
     func testPreparesPicturesVideoAndUnplayableFormats() throws {
@@ -206,6 +239,9 @@ final class DevicePreviewSessionTests: XCTestCase {
         try AOFixtures.png(width: 64, height: 48).write(to: png)
 
         let service = DevicePreviewService.shared
+        let suite = "plx-session-\(UUID().uuidString)"
+        service.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite); service.defaults = .standard }
         service.targetProvider = { DevicePreviewTarget(url: png, index: 0, count: 1) }
         service.start()
         let running = expectation(description: "running")
@@ -253,14 +289,70 @@ final class DevicePreviewSessionTests: XCTestCase {
         wait(for: [received], timeout: 10)
         XCTAssertEqual(service.devices.count, 1)
 
-        let media = get(try XCTUnwrap(src).replacingOccurrences(of: "\\/", with: "/"))
+        let mediaPath = try XCTUnwrap(src).replacingOccurrences(of: "\\/", with: "/")
+        XCTAssertEqual(get(mediaPath).0, 403, "media needs the page's key")
+        let media = get(mediaPath + "?k=\(key)&d=test-device")
         XCTAssertEqual(media.0, 200)
         XCTAssertEqual(Array(media.1.prefix(3)), [0xFF, 0xD8, 0xFF], "a JPEG made for the phone")
 
-        // Disconnect: the device can't come back with this key.
-        service.disconnect(try XCTUnwrap(service.devices.first))
-        XCTAssertEqual(get("/events?k=\(key)&d=test-device").0, 410)
+        func post(_ path: String) -> Int {
+            let done = expectation(description: path)
+            var status = 0
+            var request = URLRequest(url: URL(string: base + path)!)
+            request.httpMethod = "POST"
+            request.httpBody = Data("{}".utf8)
+            session.dataTask(with: request) { _, response, _ in
+                status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                done.fulfill()
+            }.resume()
+            wait(for: [done], timeout: 10)
+            return status
+        }
+
+        // Keep on Home Screen: ask, Keep Paired, the lasting key arrives on the stream.
+        XCTAssertEqual(post("/pair?k=\(key)&d=nobody"), 409, "only a connected device can ask")
+        XCTAssertEqual(post("/pair?k=\(key)&d=test-device"), 202)
+        XCTAssertEqual(service.pendingPairing?.deviceKey, "test-device")
+        var pairKey: String?
+        let pairedEvent = expectation(description: "paired")
+        collector.onText = { text in
+            guard pairKey == nil, let range = text.range(of: "\"key\":\""), let end = text[range.upperBound...].firstIndex(of: "\"") else { return }
+            pairKey = String(text[range.upperBound..<end])
+            pairedEvent.fulfill()
+        }
+        service.approvePairing()
+        wait(for: [pairedEvent], timeout: 10)
+        let lasting = try XCTUnwrap(pairKey)
+        XCTAssertEqual(service.pairings.count, 1)
+        XCTAssertNotNil(service.devices.first?.pairingID)
+        XCTAssertEqual(get("/?p=\(lasting)").0, 200, "the Home Screen address opens the page")
+        let manifest = get("/manifest.webmanifest?p=\(lasting)")
+        XCTAssertEqual(manifest.0, 200)
+        XCTAssertTrue(String(data: manifest.1, encoding: .utf8)?.contains("fullscreen") == true)
+        XCTAssertEqual(get("/manifest.webmanifest?k=\(key)").0, 404, "only a paired page gets a manifest")
+        let icon = get("/icon.png")
+        XCTAssertEqual(icon.0, 200)
+        XCTAssertEqual(Array(icon.1.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "a PNG icon")
+
+        // Forget: the lasting key stops working at once.
+        service.forget(try XCTUnwrap(service.pairings.first))
+        XCTAssertTrue(service.pairings.isEmpty)
+        XCTAssertEqual(get("/?p=\(lasting)").0, 410)
+        XCTAssertTrue(service.devices.isEmpty, "Forget drops the paired phone")
         stream.invalidateAndCancel()
+
+        // Disconnect: a device can't come back with this key.
+        let stream2 = URLSession(configuration: .ephemeral, delegate: StreamCollector { _ in }, delegateQueue: nil)
+        stream2.dataTask(with: URL(string: "\(base)/events?k=\(key)&d=second-device")!).resume()
+        let joined = expectation(description: "joined")
+        func pollJoined() {
+            if service.devices.contains(where: { $0.deviceKey == "second-device" }) { joined.fulfill() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: pollJoined) }
+        }
+        pollJoined()
+        wait(for: [joined], timeout: 10)
+        service.disconnect(try XCTUnwrap(service.devices.first(where: { $0.deviceKey == "second-device" })))
+        XCTAssertEqual(get("/events?k=\(key)&d=second-device").0, 410)
+        stream2.invalidateAndCancel()
 
         service.stop()
         XCTAssertEqual(service.phase, .stopped)
@@ -270,7 +362,7 @@ final class DevicePreviewSessionTests: XCTestCase {
 
 private final class StreamCollector: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var text = ""
-    private let onText: (String) -> Void
+    var onText: (String) -> Void
     init(onText: @escaping (String) -> Void) { self.onText = onText }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {

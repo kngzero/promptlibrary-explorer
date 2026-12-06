@@ -92,6 +92,39 @@ private struct DevicePreviewMenu: View {
                 .padding(.trailing, 6)
             }
             Rectangle().fill(Color.appLine).frame(height: 1).padding(.vertical, 6).padding(.horizontal, 4)
+            if !service.pairings.isEmpty {
+                // Paired: phones kept on a Home Screen (canvas: the pill's menu).
+                Text("PAIRED")
+                    .font(.appSans(10, .bold))
+                    .tracking(2)
+                    .foregroundStyle(Color.appMuted)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+                ForEach(service.pairings) { pairing in
+                    HStack(spacing: 10) {
+                        Image(systemName: pairing.name.contains("iPad") || pairing.name.contains("tablet") ? "ipad" : "iphone")
+                            .font(.appIcon(14))
+                            .foregroundStyle(Color.appSecondaryText)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(pairing.name)
+                                .font(.appSans(13, .semibold))
+                                .foregroundStyle(Color.appPrimaryText)
+                            Text(DevicePreviewPairings.status(pairing, connected: service.isConnected(pairing)))
+                                .font(.appCaption)
+                                .foregroundStyle(Color.appMuted)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Forget") { service.forget(pairing) }
+                            .buttonStyle(InspectorChipButtonStyle(height: 28, horizontalPadding: 12))
+                            .help("This device's Home Screen icon stops working; it can pair again by scanning")
+                    }
+                    .padding(.vertical, 6)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 6)
+                }
+                Rectangle().fill(Color.appLine).frame(height: 1).padding(.vertical, 6).padding(.horizontal, 4)
+            }
             menuRow("Show QR Code…", systemImage: "qrcode") {
                 dismiss()
                 service.isSheetShown = true
@@ -100,7 +133,9 @@ private struct DevicePreviewMenu: View {
                 dismiss()
                 service.stop()
             }
-            Text("Local network only. Stopping disconnects every device and retires the QR code.")
+            Text(service.pairings.isEmpty
+                 ? "Local network only. Stopping disconnects every device and retires the QR code."
+                 : "Local network only. Stopping disconnects every device and retires the QR code. Paired devices reconnect from their Home Screen the next time you start.")
                 .font(.appCaption)
                 .foregroundStyle(Color.appMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -112,8 +147,10 @@ private struct DevicePreviewMenu: View {
     }
 
     private func deviceStatus(_ device: DevicePreviewService.Device) -> String {
-        guard let playback = device.playback else { return device.address }
-        return "\(device.address) · \(playback.isPlaying ? "playing" : "paused")"
+        var parts = [device.address]
+        if let playback = device.playback { parts.append(playback.isPlaying ? "playing" : "paused") }
+        if device.pairingID != nil { parts.append("paired") }
+        return parts.joined(separator: " · ")
     }
 
     private func menuRow(_ title: String, systemImage: String, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
@@ -291,6 +328,49 @@ struct DevicePreviewSheet: View {
         components?.query = nil
         components?.path = ""
         return components?.string ?? url.absoluteString
+    }
+}
+
+// MARK: - Keep Paired
+
+/// A phone asks to stay paired (canvas: "A phone asks to stay paired").
+struct DevicePreviewPairSheet: View {
+    let request: DevicePreviewService.PairRequest
+    private var service: DevicePreviewService { .shared }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: request.name.contains("iPad") || request.name.contains("tablet") ? "ipad.badge.plus" : "iphone.badge.plus")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(Color.appSecondaryText)
+                .accessibilityHidden(true)
+            Text("KEEP \(request.name.uppercased()) PAIRED?")
+                .font(.appDisplay(22))
+                .foregroundStyle(Color.appPrimaryText)
+                .multilineTextAlignment(.center)
+            Text("It wants an icon on its Home Screen. Once paired, the icon opens the preview full screen whenever Preview on Device is on, without scanning a code.")
+                .font(.appBody)
+                .foregroundStyle(Color.appSecondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Only on this Wi-Fi. Forget it any time from the preview menu in the title bar.")
+                .font(.appCaption)
+                .foregroundStyle(Color.appMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Don't Allow") { service.denyPairing() }
+                    .buttonStyle(InspectorChipButtonStyle(height: 44, fullWidth: true))
+                    .keyboardShortcut(.cancelAction)
+                Button("Keep Paired") { service.approvePairing() }
+                    .buttonStyle(InspectorChipButtonStyle(filled: true, height: 44, fullWidth: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.top, 4)
+        }
+        .padding(28)
+        .frame(width: 400)
+        .background(Color.appBackground)
     }
 }
 
