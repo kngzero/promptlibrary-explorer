@@ -266,7 +266,7 @@ struct MainContentView: View {
                     if let trim = MediaController.shared.trimSession, contentColumnSize.width > 0 {
                         MediaTrimPageView(session: trim)
                             .id(trim.id)
-                            .v2PagePanel()
+                            .v2TaskPage()
                             .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
                             .transition(.opacity.animation(.easeInOut(duration: 0.12)))
                     }
@@ -277,7 +277,7 @@ struct MainContentView: View {
                     if let session = vm.editorSession, contentColumnSize.width > 0 {
                         EditorPageView(session: session)
                             .id(session.id)
-                            .v2PagePanel()
+                            .v2TaskPage()
                             .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
                             .transition(.opacity.animation(.easeInOut(duration: 0.12)))
                     }
@@ -796,6 +796,17 @@ private extension View {
     /// A page covering the content and details columns (Similar Images,
     /// Compare, Timeline / Map, Trim, Editor): one v2 panel over both, on the
     /// ground, edge-aligned with the panels it covers.
+    /// The task pages (Edit Image, Trim) sit on the ground with the same
+    /// insets; their stage and inspector are panels of their own.
+    func v2TaskPage() -> some View {
+        self
+            .padding(.leading, 5)
+            .padding(.trailing, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .background(Color.appGround)
+    }
+
     func v2PagePanel() -> some View {
         self
             .v2Panel()

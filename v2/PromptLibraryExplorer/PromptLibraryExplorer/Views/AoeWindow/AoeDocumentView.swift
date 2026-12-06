@@ -118,7 +118,7 @@ struct AoeDocumentView: View {
     }
 
     private var fullPromptSection: some View {
-        InspectorSection("Full Prompt", showsRule: false) {
+        InspectorSection("Full Prompt", showsRule: false, displayHeader: true) {
             ScrollView {
                 Text(document.fullPrompt.isEmpty ? "No prompt in this file." : document.fullPrompt)
                     .font(.appBody)
@@ -155,7 +155,7 @@ struct AoeDocumentView: View {
     }
 
     private var analysisSection: some View {
-        InspectorSection("Analysis") {
+        InspectorSection("Analysis", displayHeader: true) {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
                 ForEach(document.analysisRows, id: \.key) { row in
                     let colour = Color.segmentText(forAnalysisKey: row.key) ?? .appMuted
@@ -186,7 +186,7 @@ struct AoeDocumentView: View {
     }
 
     private var sourceSection: some View {
-        InspectorSection("Source") {
+        InspectorSection("Source", displayHeader: true) {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
                 sourceRow("Model", document.modelName ?? "Not recorded")
                 sourceRow("Mode", document.mode.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Not recorded")
@@ -211,7 +211,7 @@ struct AoeDocumentView: View {
     }
 
     private var rawJSONSection: some View {
-        InspectorSection("Raw JSON", initiallyExpanded: false) {
+        InspectorSection("Raw JSON", displayHeader: true, initiallyExpanded: false) {
             ScrollView([.vertical, .horizontal]) {
                 Text(document.rawJSON)
                     .font(.system(size: 11, design: .monospaced))

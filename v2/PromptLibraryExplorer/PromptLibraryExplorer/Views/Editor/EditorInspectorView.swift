@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The editor's right-hand inspector: the Crop & Rotate / Adjust pill, the current
-/// tool's sections (rules between them, each collapsible), then Cancel / Done.
+/// tool's sections (a rule above each, each collapsible), then Cancel / Done.
+/// Compare and Revert to Original live in the page header.
 struct EditorInspectorView: View {
     @Environment(ExplorerViewModel.self) private var vm
     @Bindable var session: EditorSession
@@ -30,21 +31,7 @@ struct EditorInspectorView: View {
             }
             .scrollIndicators(.never)
             .disabled(isUnavailable)
-
-            // Both tools: see the original while held; drop every edit.
-            HStack(spacing: AppSpacing.sm) {
-                HoldToCompareButton(session: session)
-                Button {
-                    session.revertToOriginal()
-                } label: {
-                    Label("Revert to Original", systemImage: "arrow.counterclockwise")
-                }
-                .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
-                .disabled(session.recipe.isIdentity || isUnavailable)
-                .help("Remove every edit (crop, rotation, adjustments). Undoable until you close the editor.")
-            }
-            .padding(.vertical, 14)
-            .overlay(alignment: .top) { Rectangle().fill(Color.appLine).frame(height: 1) }
+            .padding(.bottom, 4)
 
             InspectorFooter(
                 note: "Done saves an editing recipe. The file on disk never changes.",
@@ -52,7 +39,7 @@ struct EditorInspectorView: View {
                 onCancel: { vm.requestCancelEditor() }
             ) {
                 Button("Done") { vm.closeEditor(save: true) }
-                    .buttonStyle(InspectorChipButtonStyle(filled: true, height: 36, fullWidth: true))
+                    .buttonStyle(InspectorChipButtonStyle(filled: true, height: 44, fullWidth: true))
                     .disabled(isUnavailable)
                     .help(session.isDirty ? "Save the edit (the file itself is never changed)" : "Back to the browser")
             }
@@ -64,23 +51,42 @@ struct EditorInspectorView: View {
 
     @ViewBuilder
     private var cropControls: some View {
-        InspectorSection("Aspect", showsRule: false) {
-            Picker("Aspect Ratio", selection: Binding(
-                get: { session.recipe.aspect },
-                set: { session.setAspect($0) }
-            )) {
-                ForEach(EditAspect.menuOrder) { aspect in
-                    Text(aspect.menuTitle).tag(aspect)
+        InspectorSection("Aspect") {
+            Menu {
+                Picker("Aspect Ratio", selection: Binding(
+                    get: { session.recipe.aspect },
+                    set: { session.setAspect($0) }
+                )) {
+                    ForEach(EditAspect.menuOrder) { aspect in
+                        Text(aspect.menuTitle).tag(aspect)
+                    }
                 }
-                if session.recipe.aspect == .custom {
-                    Divider()
-                    Text("Custom \(AspectNumberField.format(session.aspectNumbers.width)):\(AspectNumberField.format(session.aspectNumbers.height))")
-                        .tag(EditAspect.custom)
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: AppSpacing.sm) {
+                    Text(aspectTitle)
+                        .font(.appSans(13, .semibold))
+                        .foregroundStyle(Color.appPrimaryText)
+                        .lineLimit(1)
+                    Spacer(minLength: AppSpacing.sm)
+                    Image(systemName: "chevron.down")
+                        .font(.appIcon(10, weight: .bold))
+                        .foregroundStyle(Color.appSecondaryText)
                 }
+                .padding(.leading, 14)
+                .padding(.trailing, 14)
+                .frame(height: 40)
+                .background(Capsule().fill(Color.appPill))
+                .overlay(Capsule().strokeBorder(Color.appLine, lineWidth: 1))
+                .contentShape(Capsule())
             }
-            .labelsHidden()
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Aspect ratio")
+            .accessibilityValue(aspectTitle)
 
             HStack(spacing: AppSpacing.sm) {
                 AspectNumberField(label: "W", value: session.aspectNumbers.width) { width in
@@ -88,9 +94,9 @@ struct EditorInspectorView: View {
                 }
                 Button { session.swapAspect() } label: {
                     Image(systemName: "arrow.left.arrow.right")
-                        .font(.appIcon(11, weight: .semibold))
+                        .font(.appIcon(13, weight: .semibold))
                 }
-                .buttonStyle(InspectorRoundButtonStyle(diameter: 28))
+                .buttonStyle(InspectorRoundButtonStyle(diameter: 36))
                 .disabled(session.recipe.aspect == .square)
                 .help("Flip aspect ratio (W ↔ H)")
                 .accessibilityLabel("Swap width and height")
@@ -99,9 +105,9 @@ struct EditorInspectorView: View {
                 }
                 Button { session.toggleAspectLock() } label: {
                     Image(systemName: session.isAspectLocked ? "lock.fill" : "lock.open")
-                        .font(.appIcon(11, weight: .semibold))
+                        .font(.appIcon(13, weight: .semibold))
                 }
-                .buttonStyle(InspectorRoundButtonStyle(diameter: 28, active: session.isAspectLocked))
+                .buttonStyle(InspectorRoundButtonStyle(diameter: 36, active: session.isAspectLocked))
                 .help(session.isAspectLocked ? "Aspect ratio locked: click to unlock" : "Aspect ratio free: click to lock the crop's shape")
                 .accessibilityLabel("Lock aspect ratio")
                 .accessibilityValue(session.isAspectLocked ? "Locked" : "Unlocked")
@@ -112,7 +118,7 @@ struct EditorInspectorView: View {
             } label: {
                 Label("Reset Crop", systemImage: "crop")
             }
-            .buttonStyle(InspectorChipButtonStyle())
+            .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
             .help("The largest crop of this ratio")
         }
 
@@ -120,13 +126,14 @@ struct EditorInspectorView: View {
             InspectorHeaderValue(text: String(format: "%.1f°", session.recipe.straighten))
         }) {
             InspectorSliderRow(
-                title: "Angle",
+                title: nil,
                 valueText: String(format: "%+.1f°", session.recipe.straighten),
                 value: Binding(
                     get: { session.recipe.straighten },
                     set: { session.setStraighten($0) }
                 ),
                 range: EditRecipe.straightenRange,
+                showsCentreTick: false,
                 onEditingChanged: { editing in
                     if editing { session.beginInteraction() } else { session.endInteraction() }
                 },
@@ -155,7 +162,7 @@ struct EditorInspectorView: View {
 
     @ViewBuilder
     private var adjustControls: some View {
-        InspectorSection("Light", showsRule: false) {
+        InspectorSection("Light") {
             adjustSlider("Exposure", value: \.exposure, range: EditRecipe.exposureRange, format: "%+.2f EV")
             adjustSlider("Contrast", value: \.contrast, range: EditRecipe.unitRange, format: "%+.2f")
         }
@@ -167,7 +174,7 @@ struct EditorInspectorView: View {
             } label: {
                 Label("Reset Adjustments", systemImage: "arrow.counterclockwise")
             }
-            .buttonStyle(InspectorChipButtonStyle())
+            .buttonStyle(InspectorChipButtonStyle(fullWidth: true))
             .disabled(!session.recipe.hasAdjustments)
             .help("Set every adjustment back to zero")
         }
@@ -190,6 +197,13 @@ struct EditorInspectorView: View {
     }
 
     // MARK: Pieces
+
+    private var aspectTitle: String {
+        if session.recipe.aspect == .custom {
+            return "Custom \(AspectNumberField.format(session.aspectNumbers.width)):\(AspectNumberField.format(session.aspectNumbers.height))"
+        }
+        return session.recipe.aspect.menuTitle
+    }
 
     private func circleButton(_ systemName: String, help: String, label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -218,21 +232,22 @@ struct AspectNumberField: View {
     var body: some View {
         HStack(spacing: AppSpacing.xs) {
             Text(label)
-                .font(.appSans(11, .semibold))
+                .font(.appSans(11, .bold))
                 .foregroundStyle(Color.appMuted)
             TextField(label, text: $text)
                 .textFieldStyle(.plain)
-                .font(.appMono)
+                .font(.appSans(13, .semibold))
+                .monospacedDigit()
                 .multilineTextAlignment(.trailing)
                 .focused($isFocused)
                 .onSubmit(commit)
                 .accessibilityLabel(label == "W" ? "Aspect width" : "Aspect height")
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
         .frame(maxWidth: .infinity)
         .background(Capsule().fill(Color.appPill))
-        .overlay(Capsule().strokeBorder(isFocused ? Color.appPrimaryText.opacity(0.5) : Color.appBorder, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(isFocused ? Color.appPrimaryText.opacity(0.5) : Color.appLine, lineWidth: 1))
         .onAppear { text = Self.format(value) }
         .onChange(of: value) { _, newValue in
             if !isFocused { text = Self.format(newValue) }

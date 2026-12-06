@@ -5,19 +5,23 @@ import SwiftUI
 // The task pages' right-hand inspectors share one layout: no boxes; a tool pill on
 // top, then sections divided by 1pt `line` rules, each with a collapsible header
 // (chevron); then, pinned at the bottom, a rule, a short note and the Cancel /
-// primary buttons.
+// primary buttons. The page itself sits on the ground: a header row, the stage
+// (`taskStage`) and the inspector as its own panel, 12 pt apart.
 
 /// A collapsible inspector section: a rule above, a chevron header, its controls.
 struct InspectorSection<Content: View, Trailing: View>: View {
     let title: String
     var showsRule = true
+    /// Oswald uppercase header (the .aoe window); the task pages use Montserrat.
+    var displayHeader = false
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
     @State private var isExpanded: Bool
 
-    init(_ title: String, showsRule: Bool = true, initiallyExpanded: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, showsRule: Bool = true, displayHeader: Bool = false, initiallyExpanded: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.showsRule = showsRule
+        self.displayHeader = displayHeader
         self.trailing = trailing
         self.content = content
         _isExpanded = State(initialValue: initiallyExpanded)
@@ -30,17 +34,24 @@ struct InspectorSection<Content: View, Trailing: View>: View {
             } label: {
                 HStack(spacing: AppSpacing.sm) {
                     Image(systemName: "chevron.down")
-                        .font(.appIcon(10, weight: .bold))
+                        .font(.appIcon(displayHeader ? 10 : 8, weight: .heavy))
                         .rotationEffect(.degrees(isExpanded ? 0 : -90))
                         .foregroundStyle(Color.appMuted)
-                        .frame(width: 12)
-                    Text(title.uppercased())
-                        .font(.appDisplay(13))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.appPrimaryText)
+                        .frame(width: displayHeader ? 12 : 9)
+                    if displayHeader {
+                        Text(title.uppercased())
+                            .font(.appDisplay(13))
+                            .tracking(0.8)
+                            .foregroundStyle(Color.appPrimaryText)
+                    } else {
+                        Text(title)
+                            .font(.appSans(12, .bold))
+                            .foregroundStyle(Color.appPrimaryText)
+                    }
                     Spacer(minLength: AppSpacing.sm)
                     trailing()
                 }
+                .frame(height: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -62,8 +73,8 @@ struct InspectorSection<Content: View, Trailing: View>: View {
 }
 
 extension InspectorSection where Trailing == EmptyView {
-    init(_ title: String, showsRule: Bool = true, initiallyExpanded: Bool = true, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title, showsRule: showsRule, initiallyExpanded: initiallyExpanded, trailing: { EmptyView() }, content: content)
+    init(_ title: String, showsRule: Bool = true, displayHeader: Bool = false, initiallyExpanded: Bool = true, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title, showsRule: showsRule, displayHeader: displayHeader, initiallyExpanded: initiallyExpanded, trailing: { EmptyView() }, content: content)
     }
 }
 
@@ -72,8 +83,9 @@ struct InspectorHeaderValue: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.appMono)
-            .foregroundStyle(Color.appSecondaryText)
+            .font(.appSans(12, .semibold))
+            .monospacedDigit()
+            .foregroundStyle(Color.appMuted)
     }
 }
 
@@ -94,11 +106,11 @@ struct InspectorPill<Option: Hashable>: View {
                     onSelect(option)
                 } label: {
                     Text(title(option))
-                        .font(.appSans(12, .semibold))
+                        .font(.appSans(13, .semibold))
                         .lineLimit(1)
                         .foregroundStyle(chosen ? Color.appChosenInk : Color.appSecondaryText)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 30)
+                        .frame(height: 32)
                         .background(Capsule().fill(chosen ? Color.appChosen : Color.clear))
                         .contentShape(Capsule())
                 }
@@ -116,10 +128,10 @@ struct InspectorPill<Option: Hashable>: View {
     }
 }
 
-/// An outlined pill button ("Reset Crop", "Set In"); `filled` is the white primary.
+/// A pill button on the `pill` fill ("Reset Crop", "Set In"); `filled` is the white primary.
 struct InspectorChipButtonStyle: ButtonStyle {
     var filled = false
-    var height: CGFloat = 32
+    var height: CGFloat = 40
     var fullWidth = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -134,7 +146,7 @@ struct InspectorChipButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.appSans(12, .semibold))
+                .font(.appSans(13, .semibold))
                 .foregroundStyle(style.filled ? Color.appChosenInk : Color.appPrimaryText)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: style.fullWidth ? .infinity : nil)
@@ -142,9 +154,14 @@ struct InspectorChipButtonStyle: ButtonStyle {
                 .background(
                     Capsule().fill(style.filled
                         ? Color.appChosen.opacity(configuration.isPressed ? 0.85 : 1)
+                        : Color.appPill)
+                )
+                .overlay(
+                    Capsule().fill(style.filled
+                        ? Color.clear
                         : Color.appPrimaryText.opacity(configuration.isPressed ? 0.12 : (isHovering ? 0.06 : 0)))
                 )
-                .overlay(Capsule().strokeBorder(style.filled ? Color.clear : Color.appBorder, lineWidth: 1))
+                .overlay(Capsule().strokeBorder(style.filled ? Color.clear : Color.appLine, lineWidth: 1))
                 .contentShape(Capsule())
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { isHovering = $0 }
@@ -152,7 +169,7 @@ struct InspectorChipButtonStyle: ButtonStyle {
     }
 }
 
-/// A round outlined icon button (Undo / Redo, Rotate & Flip). `active` fills it white.
+/// A round icon button on the `pill` fill (Undo / Redo, Rotate & Flip). `active` fills it white.
 struct InspectorRoundButtonStyle: ButtonStyle {
     var diameter: CGFloat = 32
     var active = false
@@ -169,14 +186,15 @@ struct InspectorRoundButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .foregroundStyle(style.active ? Color.appChosenInk : Color.appSecondaryText)
+                .foregroundStyle(style.active ? Color.appChosenInk : Color.appPrimaryText)
                 .frame(width: style.diameter, height: style.diameter)
-                .background(
+                .background(Circle().fill(style.active ? Color.appChosen : Color.appPill))
+                .overlay(
                     Circle().fill(style.active
-                        ? Color.appChosen
+                        ? Color.clear
                         : Color.appPrimaryText.opacity(configuration.isPressed ? 0.12 : (isHovering ? 0.06 : 0)))
                 )
-                .overlay(Circle().strokeBorder(style.active ? Color.clear : Color.appBorder, lineWidth: 1))
+                .overlay(Circle().strokeBorder(style.active ? Color.clear : Color.appLine, lineWidth: 1))
                 .contentShape(Circle())
                 .opacity(isEnabled ? 1 : 0.35)
                 .onHover { isHovering = $0 }
@@ -184,36 +202,113 @@ struct InspectorRoundButtonStyle: ButtonStyle {
     }
 }
 
-/// A labelled slider: name and value on one line, the slider below with room
-/// around it. Double-click the value to reset.
+/// A labelled slider: name and value on one line, the track below with room
+/// around it. `title` nil shows the track alone (its value sits in the section
+/// header). Double-click the value or the track to reset.
 struct InspectorSliderRow: View {
-    let title: String
+    let title: String?
     let valueText: String
     @Binding var value: Double
     let range: ClosedRange<Double>
+    /// A tick at zero, for adjustments that go both ways.
+    var showsCentreTick = true
     var onEditingChanged: (Bool) -> Void = { _ in }
     var onReset: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xxs) {
-            HStack {
-                Text(title)
-                    .font(.appCallout)
-                    .foregroundStyle(Color.appPrimaryText)
-                Spacer()
-                Text(valueText)
-                    .font(.appMono)
-                    .foregroundStyle(Color.appSecondaryText)
-                    .onTapGesture(count: 2) { onReset?() }
-                    .help(onReset == nil ? "" : "Double-click to reset")
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                HStack {
+                    Text(title)
+                        .font(.appSans(12, .semibold))
+                        .foregroundStyle(Color.appPrimaryText)
+                    Spacer()
+                    Text(valueText)
+                        .font(.appSans(12, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.appMuted)
+                        .onTapGesture(count: 2) { onReset?() }
+                        .help(onReset == nil ? "" : "Double-click to reset")
+                }
             }
-            Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
-                .controlSize(.small)
-                .tint(Color.appPrimaryText)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 4)
-                .accessibilityLabel(title)
-                .accessibilityValue(valueText)
+            InspectorTrackSlider(
+                value: $value,
+                range: range,
+                showsCentreTick: showsCentreTick && range.contains(0) && range.lowerBound < 0,
+                onEditingChanged: onEditingChanged,
+                onReset: onReset
+            )
+            .padding(.vertical, 12)
+            .padding(.horizontal, 4)
+            .accessibilityLabel(title ?? "Value")
+            .accessibilityValue(valueText)
+        }
+    }
+}
+
+/// The design's slider: a 4 pt track, a tick at zero, a 14 pt knob. Drag
+/// anywhere on it; VoiceOver adjusts in 1% steps.
+struct InspectorTrackSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var showsCentreTick = false
+    var onEditingChanged: (Bool) -> Void = { _ in }
+    var onReset: (() -> Void)?
+    @State private var isDragging = false
+
+    private static let knob: CGFloat = 14
+    private var span: Double { range.upperBound - range.lowerBound }
+
+    private func fraction(of v: Double) -> CGFloat {
+        span > 0 ? CGFloat((min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / span) : 0
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let travel = max(1, geo.size.width - Self.knob)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.appRaise2)
+                    .frame(height: 4)
+                if showsCentreTick {
+                    Rectangle()
+                        .fill(Color.appMuted.opacity(0.55))
+                        .frame(width: 1, height: 10)
+                        .offset(x: Self.knob / 2 + travel * fraction(of: 0) - 0.5)
+                }
+                Circle()
+                    .fill(Color.appSecondaryText)
+                    .frame(width: Self.knob, height: Self.knob)
+                    .offset(x: travel * fraction(of: value))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        if !isDragging { isDragging = true; onEditingChanged(true) }
+                        let t = min(max((drag.location.x - Self.knob / 2) / travel, 0), 1)
+                        value = range.lowerBound + Double(t) * span
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                        onEditingChanged(false)
+                    }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { onReset?() })
+        }
+        .frame(height: Self.knob)
+        .accessibilityElement()
+        .accessibilityAddTraits(.allowsDirectInteraction)
+        .accessibilityAdjustableAction { direction in
+            let step = span / 100
+            onEditingChanged(true)
+            switch direction {
+            case .increment: value = min(range.upperBound, value + step)
+            case .decrement: value = max(range.lowerBound, value - step)
+            @unknown default: break
+            }
+            onEditingChanged(false)
         }
     }
 }
@@ -229,16 +324,62 @@ struct InspectorFooter<Primary: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Rectangle().fill(Color.appLine).frame(height: 1)
             Text(note)
-                .font(.appFootnote)
+                .font(.appCaption)
                 .foregroundStyle(Color.appMuted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: AppSpacing.sm) {
                 // Esc is owned by the key monitor (no key equivalents here).
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(InspectorChipButtonStyle(height: 36, fullWidth: true))
+                    .buttonStyle(InspectorChipButtonStyle(height: 44, fullWidth: true))
                     .help(cancelHelp)
                 primary()
             }
         }
+    }
+}
+
+/// The task pages' header (Edit Image, Trim): the tool's glyph, its name in
+/// Oswald capitals, the file's name, then the page's own round buttons.
+struct TaskPageHeader<Trailing: View>: View {
+    let systemImage: String
+    let title: String
+    let subtitle: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.appIcon(16, weight: .medium))
+                .foregroundStyle(Color.appPrimaryText)
+                .accessibilityHidden(true)
+            Text(title.uppercased())
+                .font(.appDisplay(22))
+                .foregroundStyle(Color.appPrimaryText)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.appSans(12))
+                .foregroundStyle(Color.appMuted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: AppSpacing.lg)
+            trailing()
+        }
+        .frame(minHeight: 34)
+    }
+}
+
+extension TaskPageHeader where Trailing == EmptyView {
+    init(systemImage: String, title: String, subtitle: String) {
+        self.init(systemImage: systemImage, title: title, subtitle: subtitle, trailing: { EmptyView() })
+    }
+}
+
+extension View {
+    /// The task pages' stage: the `ground` with a hairline, rounded 14.
+    func taskStage() -> some View {
+        self
+            .background(Color.appGround, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.appLine, lineWidth: 1))
     }
 }

@@ -17,17 +17,21 @@ struct MediaTrimPageView: View {
     private var media: MediaController { MediaController.shared }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().background(Color.appBorder)
+        VStack(spacing: 12) {
+            TaskPageHeader(
+                systemImage: session.isAudioOnly ? "waveform" : "scissors",
+                title: session.isAudioOnly ? "Trim Audio" : "Trim Video",
+                subtitle: session.name
+            )
             if let loadError = session.loadError {
                 FeatureEmptyState(systemImage: session.isAudioOnly ? "waveform" : "film", title: "Can't Trim This File", message: loadError) {
                     EmptyView()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .taskStage()
             } else if let info = session.info {
-                HStack(spacing: 0) {
-                    VStack(spacing: AppSpacing.lg) {
+                HStack(spacing: 12) {
+                    VStack(spacing: 14) {
                         stage(info: info)
                         MediaTrimTimeline(
                             range: Bindable(session).range,
@@ -40,50 +44,27 @@ struct MediaTrimPageView: View {
                         Text("Space plays the range · ← / → step (⇧ for 10) · I / O set the in and out points · Esc closes")
                             .font(.appCaption)
                             .foregroundStyle(Color.appMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
                     }
-                    .padding(AppSpacing.xl)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .disabled(media.isExporting)
-                    Rectangle().fill(Color.appBorder).frame(width: 1)
                     inspector(info: info)
-                        .frame(width: 280)
-                        .background(Color.appSurface.opacity(0.6))
+                        .frame(width: 270)
+                        .frame(maxHeight: .infinity)
+                        .v2Panel()
                 }
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .taskStage()
             }
         }
-        .background(Color.appBackground)
+        .padding(.top, 4)
+        .background(Color.appGround)
         .task(id: session.id) { await session.load() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(session.isAudioOnly ? "Trim Audio" : "Trim Video")
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(spacing: AppSpacing.md) {
-            Image(systemName: session.isAudioOnly ? "waveform" : "scissors")
-                .font(.appIcon(15, weight: .semibold))
-                .foregroundStyle(Color.appAccent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: AppSpacing.xxs) {
-                Text(session.isAudioOnly ? "Trim Audio" : "Trim Video")
-                    .font(.appTitle)
-                    .foregroundStyle(Color.appPrimaryText)
-                Text(session.name)
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: AppSpacing.lg)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.vertical, AppSpacing.md)
-        .background(Color.appSurface)
     }
 
     // MARK: Stage
@@ -92,9 +73,9 @@ struct MediaTrimPageView: View {
     private func stage(info: MediaFrameExtractor.VideoInfo) -> some View {
         if info.hasVideo {
             MediaPlayerLayerView(player: session.player)
+                .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: AppRadius.md))
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.md))
+                .taskStage()
                 .overlay { TrimPlayOverlay(isPlaying: session.isPlaying) { session.togglePlay() } }
         } else {
             VStack(spacing: AppSpacing.sm) {
@@ -115,7 +96,7 @@ struct MediaTrimPageView: View {
                 .padding(.top, AppSpacing.sm)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.appCanvasBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: AppRadius.md))
+            .taskStage()
         }
     }
 
@@ -144,7 +125,7 @@ struct MediaTrimPageView: View {
                         .tint(Color.appPrimaryText)
                         .accessibilityLabel("Export Progress")
                     Button("Cancel Export") { media.cancelExport() }
-                        .buttonStyle(InspectorChipButtonStyle(height: 36, fullWidth: true))
+                        .buttonStyle(InspectorChipButtonStyle(height: 44, fullWidth: true))
                 }
             } else {
                 InspectorFooter(
@@ -153,7 +134,7 @@ struct MediaTrimPageView: View {
                     onCancel: { media.closeTrim() }
                 ) {
                     Button("Export") { export() }
-                        .buttonStyle(InspectorChipButtonStyle(filled: true, height: 36, fullWidth: true))
+                        .buttonStyle(InspectorChipButtonStyle(filled: true, height: 44, fullWidth: true))
                         .disabled(!session.canExport)
                         .help("Export the range as a new file")
                 }
@@ -163,7 +144,7 @@ struct MediaTrimPageView: View {
     }
 
     private var rangeSection: some View {
-        InspectorSection("Range", showsRule: false, trailing: {
+        InspectorSection("Range", trailing: {
             InspectorHeaderValue(text: String(format: "%.1f s", session.range.length))
         }) {
             VStack(spacing: AppSpacing.sm) {
