@@ -35,6 +35,9 @@ final class PlibPageModel {
         case KeyCode.rightArrow.rawValue where document.outputs.count > 1:
             step(1)
             return true
+        case KeyCode.space.rawValue where player != nil && DevicePreviewService.shared.isRoutingPlayback:
+            DevicePreviewService.shared.togglePlayback()
+            return true
         case KeyCode.space.rawValue where player != nil:
             guard let player else { return false }
             if player.timeControlStatus == .playing { player.pause() } else { player.play() }
@@ -195,6 +198,10 @@ struct PlibPageView: View {
                 } else {
                     missingOutput
                 }
+            case .video where DevicePreviewService.shared.isRoutingPlayback, .audio where DevicePreviewService.shared.isRoutingPlayback:
+                // Preview on Device: it plays on the device instead.
+                DevicePlaybackCard()
+                    .onAppear { model.tearDown() }
             case .video:
                 if let player = model.player {
                     PlayerSurface(player: player)

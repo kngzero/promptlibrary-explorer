@@ -187,6 +187,10 @@ struct LightboxView: View {
         .task(id: currentMediaTaskKey) {
             syncVideoPlayer()
         }
+        // Preview on Device: pause here while a device plays; resume after.
+        .onChange(of: DevicePreviewService.shared.isRoutingPlayback) { _, _ in
+            syncVideoPlayer()
+        }
         .onDisappear {
             if !isVideoPictureInPictureActive {
                 clearVideoPlayer()
@@ -230,6 +234,10 @@ struct LightboxView: View {
                         .onTapGesture(count: 2) {
                             toggleZoom(for: image, viewportSize: geometry.size)
                         }
+                } else if DevicePreviewService.shared.isRoutingPlayback, currentVideoURL != nil || currentAudioURL != nil {
+                    // Preview on Device: it plays on the device instead.
+                    DevicePlaybackCard()
+                        .padding(viewportPadding)
                 } else if currentVideoURL != nil {
                     LightboxVideoSurface(
                         player: videoPlayer,
@@ -1319,6 +1327,11 @@ struct LightboxView: View {
     }
 
     private func syncVideoPlayer(startOverIfEnded: Bool = false) {
+        // Preview on Device: video and audio play on the device, not here.
+        if DevicePreviewService.shared.isRoutingPlayback {
+            videoPlayer.pause()
+            return
+        }
         // Handle audio files
         if let audioURL = currentAudioURL {
             let targetURL = audioURL.standardizedFileURL
@@ -1366,6 +1379,10 @@ struct LightboxView: View {
     }
 
     private func toggleVideoPlayback() {
+        if DevicePreviewService.shared.isRoutingPlayback, currentVideoURL != nil || currentAudioURL != nil {
+            DevicePreviewService.shared.togglePlayback()
+            return
+        }
         guard currentVideoURL != nil else { return }
 
         if videoPlayer.timeControlStatus == .playing {
@@ -1376,6 +1393,10 @@ struct LightboxView: View {
     }
 
     private func toggleAudioPlayback() {
+        if DevicePreviewService.shared.isRoutingPlayback {
+            DevicePreviewService.shared.togglePlayback()
+            return
+        }
         guard currentAudioURL != nil else { return }
 
         if videoPlayer.timeControlStatus == .playing {

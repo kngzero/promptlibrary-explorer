@@ -103,7 +103,10 @@ struct MetadataPanelView: View {
                 RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous)
                     .fill(Color.appSurface)
 
-                if let videoURL = entry.videoURL {
+                if DevicePreviewService.shared.isRoutingPlayback, entry.videoURL != nil || entry.audioURL != nil {
+                    // Preview on Device: it plays on the device instead.
+                    DevicePlaybackCard(compact: true)
+                } else if let videoURL = entry.videoURL {
                     VideoPlayerSurface(
                         player: previewVideoPlayer,
                         allowsPictureInPicturePlayback: false

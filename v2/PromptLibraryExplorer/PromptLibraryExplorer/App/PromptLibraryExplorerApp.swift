@@ -616,6 +616,13 @@ struct PromptLibraryExplorerApp: App {
 
                 Divider()
 
+                Button(DevicePreviewService.shared.isRunning ? "Stop Preview on Device" : "Preview on Device…") {
+                    DevicePreviewService.shared.toggle()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+
+                Divider()
+
                 Button("Quick Look") {
                     // Allowed while the Quick Look panel itself is key (⌘Y closes it).
                     guard !explorerVM.isModalBlockingCommands, !explorerVM.lightboxOpen else { return }

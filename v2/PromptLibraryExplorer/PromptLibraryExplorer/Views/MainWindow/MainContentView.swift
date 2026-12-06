@@ -45,6 +45,7 @@ struct MainContentView: View {
                 .zIndex(300)
         }
         .background(Color.appGround)
+        .modifier(DevicePreviewHost(vm: vm))
         .sheet(isPresented: $vm.helpOpen) {
             HelpView()
                 .environment(vm)
@@ -848,6 +849,29 @@ private extension View {
     }
 }
 
+/// Preview on Device (Services/DevicePreview): the QR sheet, and what the
+/// device shows follows the selection, the lightbox and file pages.
+private struct DevicePreviewHost: ViewModifier {
+    let vm: ExplorerViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: Binding(
+                get: { DevicePreviewService.shared.isSheetShown },
+                set: { DevicePreviewService.shared.isSheetShown = $0 }
+            )) {
+                DevicePreviewSheet()
+            }
+            .onChange(of: vm.devicePreviewTarget) { _, target in
+                DevicePreviewService.shared.focus(on: target)
+            }
+            .onAppear {
+                DevicePreviewService.shared.targetProvider = { [weak vm] in vm?.devicePreviewTarget }
+                DevicePreviewService.shared.navigator = { [weak vm] delta in vm?.devicePreviewStep(delta) }
+            }
+    }
+}
+
 /// The title bar's items, in a modifier so `body` stays type-checkable.
 private struct V2TitlebarItems: ViewModifier {
     func body(content: Content) -> some View {
@@ -860,6 +884,10 @@ private struct V2TitlebarItems: ViewModifier {
                     Color.clear
                         .frame(width: 1, height: 30)
                         .accessibilityHidden(true)
+                }
+                // Preview on Device: the phone button, or the running pill.
+                ToolbarItem(placement: .primaryAction) {
+                    DevicePreviewToolbarControl()
                 }
             }
             // The app's icon and name, centred on the whole window whatever
