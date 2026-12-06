@@ -356,11 +356,13 @@ struct TaskPageHeader<Trailing: View>: View {
                 .font(.appDisplay(22))
                 .foregroundStyle(Color.appPrimaryText)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
-                .font(.appSans(12))
-                .foregroundStyle(Color.appMuted)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.appSans(12))
+                    .foregroundStyle(Color.appMuted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             Spacer(minLength: AppSpacing.lg)
             trailing()
         }

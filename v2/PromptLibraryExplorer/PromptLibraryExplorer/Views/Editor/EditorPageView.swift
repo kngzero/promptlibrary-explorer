@@ -8,8 +8,8 @@ import SwiftUI
 /// the file on disk is never changed. Esc / Cancel discards the session's changes
 /// (asking first when there are any). ⌘Z / ⇧⌘Z undo inside the session.
 /// On the ground, as in the design: the header (Compare, Revert, Undo / Redo), the
-/// stage, and the inspector panel (the tool pill, the tool's sections, Cancel / Done). The title bar's one button shows / hides the inspector
-/// (`EditorSession.isInspectorVisible`).
+/// stage, and the inspector panel (the tool pill,
+/// the tool's sections, Cancel / Done).
 struct EditorPageView: View {
     @Environment(ExplorerViewModel.self) private var vm
     let session: EditorSession
@@ -53,15 +53,11 @@ struct EditorPageView: View {
                 EditorCanvasView(session: session)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .taskStage()
-                if session.isInspectorVisible {
-                    EditorInspectorView(session: session)
-                        .frame(width: 270)
-                        .frame(maxHeight: .infinity)
-                        .v2Panel()
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+                EditorInspectorView(session: session)
+                    .frame(width: 270)
+                    .frame(maxHeight: .infinity)
+                    .v2Panel()
             }
-            .animation(.easeInOut(duration: 0.2), value: session.isInspectorVisible)
         }
         .padding(.top, 4)
         .background(Color.appGround)

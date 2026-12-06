@@ -144,7 +144,7 @@ struct MediaTrimPageView: View {
     }
 
     private var rangeSection: some View {
-        InspectorSection("Range", trailing: {
+        InspectorSection("Range", showsRule: false, trailing: {
             InspectorHeaderValue(text: String(format: "%.1f s", session.range.length))
         }) {
             VStack(spacing: AppSpacing.sm) {

@@ -136,9 +136,8 @@ struct MainContentView: View {
         } message: {
             Text("Enter a name for the new folder.")
         }
-        // v2 title bar: the app's icon and name, plus tools for the current task
-        // (browsing, rating, editing; TitlebarContextTools). A section's own
-        // controls (search, filters, sort) live in its bar (BrowserHeaderView).
+        // v2 title bar: the app's icon and name only. A section's own controls
+        // (search, filters, sort) live in its bar (BrowserHeaderView).
         .modifier(V2TitlebarItems())
         // Hidden only for the full-window lightboxes (the browser's and the
         // Online Library's); hiding it otherwise takes the window buttons too.
@@ -245,7 +244,7 @@ struct MainContentView: View {
                     if let compare = vm.comparePageModel, !vm.isSimilarImagesPageActive, contentColumnSize.width > 0 {
                         ComparePageView(model: compare)
                             .id(compare.id)
-                            .v2PagePanel()
+                            .v2TaskPage()
                             .frame(width: similarPageWidth, height: max(0, contentColumnSize.height))
                             .transition(.opacity.animation(.easeInOut(duration: 0.12)))
                     }
@@ -796,7 +795,7 @@ private extension View {
     /// A page covering the content and details columns (Similar Images,
     /// Compare, Timeline / Map, Trim, Editor): one v2 panel over both, on the
     /// ground, edge-aligned with the panels it covers.
-    /// The task pages (Edit Image, Trim) sit on the ground with the same
+    /// The task pages (Edit Image, Trim, Compare) sit on the ground with the same
     /// insets; their stage and inspector are panels of their own.
     func v2TaskPage() -> some View {
         self
@@ -838,9 +837,6 @@ private struct V2TitlebarItems: ViewModifier {
                     Color.clear
                         .frame(width: 1, height: 30)
                         .accessibilityHidden(true)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    TitlebarContextTools()
                 }
             }
             // The app's icon and name, centred on the whole window whatever

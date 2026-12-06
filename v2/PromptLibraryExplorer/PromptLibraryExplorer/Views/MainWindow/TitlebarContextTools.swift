@@ -1,50 +1,10 @@
 import SwiftUI
 
-/// What the title bar's tools are for right now. The title bar always shows
-/// the app's icon and name, centred on the window (TitlebarIdentityView), and
-/// otherwise stays clear: folder actions live at the top of the sidebar
-/// (SidebarToolbar), rating / flags / labels in the browser's status bar
-/// (CullingTools), and section controls in each section's own bar. Pages with
-/// their own header (Similar Images, Compare, Map / Timeline, Trim, Online
-/// Library) keep their actions there. Only the image editor adds a tool here:
-/// show / hide its inspector.
-enum TitlebarContext: Equatable {
-    /// The image editor: the inspector toggle.
-    case editing
-    /// Anything else: no tools.
-    case none
-}
-
-extension ExplorerViewModel {
-    var titlebarContext: TitlebarContext {
-        isEditorPageActive ? .editing : .none
-    }
-}
-
-/// The title bar's trailing tools for the current `TitlebarContext`.
-struct TitlebarContextTools: View {
-    @Environment(ExplorerViewModel.self) private var vm
-
-    var body: some View {
-        switch vm.titlebarContext {
-        case .editing:
-            if let session = vm.editorSession {
-                TitlebarIconButton(
-                    symbol: "sidebar.right",
-                    label: session.isInspectorVisible ? "Hide Inspector" : "Show Inspector",
-                    help: "Show / hide the inspector",
-                    tint: session.isInspectorVisible ? Color.appPrimaryText : nil
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        session.isInspectorVisible.toggle()
-                    }
-                }
-            }
-        case .none:
-            EmptyView()
-        }
-    }
-}
+// The title bar has no tools of its own: it shows the app's icon and name,
+// centred on the window (TitlebarIdentityView), and the system sidebar toggle.
+// Folder actions live at the top of the sidebar (SidebarToolbar), rating /
+// flags / labels in the browser's status bar (CullingTools), and section and
+// page controls in each section's or page's own bar.
 
 /// Stars, Pick / Reject and a label menu for the files `cullTargets` names,
 /// centred in the browser's status bar while files are selected.

@@ -12,7 +12,9 @@ struct CompareCanvasView: View {
     @Environment(\.displayScale) private var displayScale
     let model: CompareCanvasModel
 
-    private static let paneSpacing: CGFloat = 2
+    private static let paneSpacing: CGFloat = 10
+    /// The caption bar under each side-by-side pane (name · stars, zoom).
+    static let captionHeight: CGFloat = 36
 
     var body: some View {
         GeometryReader { geometry in
@@ -26,7 +28,6 @@ struct CompareCanvasView: View {
             .onChange(of: geometry.size) { _, size in syncViewport(total: size) }
             .onChange(of: model.state.mode) { _, _ in syncViewport(total: geometry.size) }
         }
-        .background(Color.appCanvasBackground)
         .onAppear { model.backingScale = displayScale }
         .onChange(of: displayScale) { _, scale in model.backingScale = scale }
         .accessibilityElement(children: .contain)
@@ -41,8 +42,13 @@ struct CompareCanvasView: View {
         )
     }
 
+    /// The image area of a side-by-side pane (the pane less its caption bar).
+    private func surfaceSize(pane: CGSize) -> CGSize {
+        CGSize(width: pane.width, height: max(1, pane.height - Self.captionHeight))
+    }
+
     private func syncViewport(total: CGSize) {
-        let size = model.state.mode == .wipe ? total : paneSize(total: total)
+        let size = model.state.mode == .wipe ? total : surfaceSize(pane: paneSize(total: total))
         if model.paneViewport != size { model.paneViewport = size }
     }
 
@@ -57,7 +63,7 @@ struct CompareCanvasView: View {
                     ForEach(0..<grid.columns, id: \.self) { column in
                         let index = row * grid.columns + column
                         if index < model.items.count {
-                            paneView(index, viewport: pane)
+                            paneView(index, viewport: surfaceSize(pane: pane))
                                 .frame(width: pane.width, height: pane.height)
                         } else {
                             Color.clear.frame(width: pane.width, height: pane.height)
@@ -79,24 +85,33 @@ struct CompareCanvasView: View {
                 nearestNeighbour: model.state.usesNearestNeighbour(pane, reference: model.referenceSize, backingScale: model.backingScale)
             )
         }
-        return ZStack {
-            Color.appCanvasBackground
-            CompareSurface(
-                layers: layer.map { [$0] } ?? [],
-                divider: nil,
-                canPan: model.state.zoom != .fit
-            ) { event in
-                handle(event, pane: index, viewport: viewport)
+        let isReference = index == model.referenceIndex
+        return VStack(spacing: 0) {
+            ZStack {
+                Color.appGround
+                CompareSurface(
+                    layers: layer.map { [$0] } ?? [],
+                    divider: nil,
+                    canPan: model.state.zoom != .fit
+                ) { event in
+                    handle(event, pane: index, viewport: viewport)
+                }
+                if model.image(for: index) == nil {
+                    ProgressView().controlSize(.small)
+                }
             }
-            if model.image(for: index) == nil {
-                ProgressView().controlSize(.small)
-            }
+            .frame(width: viewport.width, height: viewport.height)
+            .clipped()
+            CompareCaption(model: model, index: index, viewport: viewport, isReference: isReference)
+                .frame(height: Self.captionHeight)
         }
-        .overlay(alignment: .bottom) {
-            CompareInfoBar(model: model, index: index, viewport: viewport, badge: nil)
-                .padding(AppSpacing.md)
-        }
-        .clipped()
+        .background(Color.appGround)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            // Image A (the zoom the header shows) is outlined in white.
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isReference ? Color.appPrimaryText : Color.appLine, lineWidth: 1)
+        )
         .task(id: resolutionKey(index, viewport: viewport)) {
             model.ensureResolution(for: index, viewport: viewport)
         }
@@ -143,7 +158,7 @@ struct CompareCanvasView: View {
             }
         }
         return ZStack {
-            Color.appCanvasBackground
+            Color.appGround
             CompareSurface(
                 layers: layers,
                 divider: (state.wipePosition, state.wipeOrientation),
@@ -165,7 +180,8 @@ struct CompareCanvasView: View {
             CompareInfoBar(model: model, index: b, viewport: size, badge: "B", widthMatchedTo: a)
                 .padding(AppSpacing.md)
         }
-        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.appLine, lineWidth: 1))
         .task(id: resolutionKey(a, viewport: size) + resolutionKey(b, viewport: size)) {
             model.ensureResolution(for: a, viewport: size)
             // B is drawn at A's width: ask for the pixels that needs.
@@ -219,6 +235,67 @@ private struct CompareWipeDivider: View {
             .frame(width: 28, height: 28)
             .background(Circle().fill(Color.appOverlaySurface))
             .overlay(Circle().strokeBorder(Color.appOverlayStroke, lineWidth: 1))
+    }
+}
+
+// MARK: - Caption
+
+/// A side-by-side pane's caption bar: the name and its stars, then the
+/// pixel size and this pane's zoom, and the pane's actions.
+struct CompareCaption: View {
+    @Environment(ExplorerViewModel.self) private var vm
+    let model: CompareCanvasModel
+    let index: Int
+    let viewport: CGSize
+    let isReference: Bool
+
+    private var item: CompareItem { model.items[index] }
+
+    var body: some View {
+        let rating = vm.rating(for: item.path)
+        HStack(spacing: 8) {
+            Text(rating > 0 ? "\(item.name) · \(String(repeating: "★", count: rating))" : item.name)
+                .font(.appSans(12, .semibold))
+                .foregroundStyle(isReference ? Color.appPrimaryText : Color.appSecondaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            Spacer(minLength: 6)
+            Text(details)
+                .font(.appCaption)
+                .foregroundStyle(Color.appMuted)
+                .monospacedDigit()
+                .lineLimit(1)
+            Menu {
+                ForEach(CompareImageAction.allCases) { action in
+                    Button {
+                        vm.performCompareAction(action, path: item.path)
+                    } label: {
+                        Label(action.title, systemImage: action.systemImage)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.appCaption)
+                    .foregroundStyle(Color.appMuted)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Actions for \(item.name)")
+            .accessibilityLabel("Actions for \(item.name)")
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(Color.appLine).frame(height: 1) }
+    }
+
+    private var details: String {
+        var parts: [String] = []
+        if let pixels = item.pixelText { parts.append(pixels) }
+        if item.isVideo { parts.append("Video frame") }
+        parts.append(model.zoomText(index, viewport: viewport))
+        return parts.joined(separator: " · ")
     }
 }
 

@@ -204,8 +204,6 @@ final class EditorSession: Identifiable {
     var isStraightening = false
     /// Reopen the lightbox on this file when the editor closes.
     var returnToLightbox = false
-    /// The inspector beside the canvas (the title bar's show / hide button).
-    var isInspectorVisible = true
 
     @ObservationIgnored private var isLoadStarted = false
     /// The crop follows straighten / aspect changes until the user drags it.
