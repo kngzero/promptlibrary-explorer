@@ -321,9 +321,9 @@ extension ExplorerViewModel {
             recordRecentFolderIfNeeded(first)
         } else {
             await revealFile(at: first)
-            // An .aoe file from Finder opens as the .aoe page.
-            if let aoe = urls.last(where: { FileHelpers.isAoeFile($0.lastPathComponent) }) {
-                openAoePage(aoe)
+            // An .aoe, .plib, Mood board or Story project from Finder opens as its page.
+            if let file = urls.last(where: { FilePage.canOpen($0) }) {
+                openFilePage(file)
             }
         }
     }

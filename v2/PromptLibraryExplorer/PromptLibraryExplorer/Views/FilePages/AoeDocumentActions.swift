@@ -2,57 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Page state
-
-extension ExplorerViewModel {
-    var isAoePageActive: Bool { aoePage != nil }
-
-    /// Opens `url` as the .aoe page over the browser and the details panel
-    /// (the sidebar stays). Returns false when the file isn't readable .aoe JSON.
-    @discardableResult
-    func openAoePage(_ url: URL) -> Bool {
-        guard let document = AoeDocument.load(from: url.standardizedFileURL) else {
-            showToast("Couldn't read \"\(url.lastPathComponent)\" as an .aoe file", type: .error)
-            return false
-        }
-        if isComparePageActive { closeComparePage() }
-        withAnimation(.easeInOut(duration: 0.12)) { aoePage = document }
-        return true
-    }
-
-    func closeAoePage() {
-        guard aoePage != nil else { return }
-        withAnimation(.easeInOut(duration: 0.12)) { aoePage = nil }
-        ModalKeyGuard.mainBrowserWindow?.makeFirstResponder(nil)
-    }
-
-    /// The .aoe page: Esc and ⌘[ go back to the browser; the browser's bare
-    /// keys stop here so nothing acts on the hidden grid.
-    func handleAoePageKey(keyCode: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard isAoePageActive else { return false }
-        if modifiers.contains(.command) {
-            if characters == "[", !modifiers.contains(.shift) {
-                closeAoePage()
-                return true
-            }
-            return false
-        }
-        if modifiers.contains(.control) || modifiers.contains(.option) { return false }
-        switch keyCode {
-        case KeyCode.escape.rawValue:
-            closeAoePage()
-            return true
-        case KeyCode.leftArrow.rawValue, KeyCode.rightArrow.rawValue, KeyCode.upArrow.rawValue, KeyCode.downArrow.rawValue,
-             KeyCode.returnKey.rawValue, KeyCode.space.rawValue, KeyCode.delete.rawValue, KeyCode.forwardDelete.rawValue:
-            return true
-        default:
-            break
-        }
-        if let characters, CullAction(keyCharacters: characters) != nil { return true }
-        return false
-    }
-}
-
 // MARK: - Actions
 
 /// The page's buttons: copy, show in Finder, save the picture, compare, open in Stack.

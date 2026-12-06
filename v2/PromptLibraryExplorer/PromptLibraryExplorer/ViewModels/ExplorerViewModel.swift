@@ -362,8 +362,11 @@ final class ExplorerViewModel {
     var statisticsOpen = false
     var isLoadingComparison = false
     var comparisonSession: AoeComparisonSession?
-    /// The .aoe page (Views/Aoe): an .aoe file opened from the browser or Finder.
-    var aoePage: AoeDocument?
+    /// The file page (Views/FilePages): an .aoe, .plib, Mood board or Story
+    /// project opened from the browser or Finder, over the browser and details.
+    var filePage: FilePage?
+    /// The newest open request, so a slow read can't replace a later one.
+    @ObservationIgnored var filePageLoadToken: UUID?
     var deleteConfirmationRequest: DeleteConfirmationRequest?
     var metadataEditorPath: String?
 
